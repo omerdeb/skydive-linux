@@ -996,7 +996,7 @@ impl App {
             "dark": match c.theme.as_str() { "light" => false, "dark" => true, _ => m.dark },
             "turkish": !c.language.eq_ignore_ascii_case("en"),
             "providers": providers, "presets": presets,
-            "provider": c.provider.id(), "model": c.model, "api_base": c.api_base, "default_base": Config { api_base: String::new(), ..c.clone() }.effective_api_base(),
+            "provider": c.provider.id(), "model": c.wire_model(), "api_base": c.api_base, "default_base": Config { api_base: String::new(), ..c.clone() }.effective_api_base(),
             "has_key": c.resolve_api_key().is_some(),
             "mode": c.mode, "safety": c.safety, "voice_input": c.voice_input, "hears": c.model_supports_audio(),
             "voice_reply": c.voice_reply, "language": c.language, "max_steps": c.max_steps,

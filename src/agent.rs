@@ -541,13 +541,14 @@ impl AgentRuntime {
                     return Ok(());
                 }
             };
-            self.history.push(Message::assistant(reply.text.clone(), reply.tool_calls.clone()));
             if reply.tool_calls.is_empty() {
                 let text = if reply.text.trim().is_empty() { "Model boş yanıt verdi.".into() } else { reply.text };
+                self.history.push(Message::assistant(text.clone(), Vec::new()));
                 self.tell(AgentEvent::Reply { text: text.clone() });
                 self.tell(AgentEvent::Done { summary: text });
                 return Ok(());
             }
+            self.history.push(Message::assistant(reply.text.clone(), reply.tool_calls.clone()));
             if self.act(&reply.text, reply.tool_calls, &cfg).await? {
                 return Ok(());
             }

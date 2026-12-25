@@ -107,55 +107,25 @@ pub struct ModelPreset {
 
 pub const DEFAULT_MODEL: &str = "openai/gpt-6-luna";
 
+const fn preset(id: &'static str, label: &'static str, provider: Provider, supports_audio: bool) -> ModelPreset {
+    ModelPreset { id, label, provider, supports_audio }
+}
+
 pub const PRESET_MODELS: &[ModelPreset] = &[
-    ModelPreset {
-        id: "openai/gpt-6-luna",
-        label: "GPT-6 Luna · Hızlı",
-        provider: Provider::OpenRouter,
-        supports_audio: false,
-    },
-    ModelPreset {
-        id: "openai/gpt-6.2-sol",
-        label: "GPT-6.2 Sol · Güçlü",
-        provider: Provider::OpenRouter,
-        supports_audio: false,
-    },
-    ModelPreset {
-        id: "openai/gpt-6.3-astra",
-        label: "GPT-6.3 Astra · Ses + Görsel",
-        provider: Provider::OpenRouter,
-        supports_audio: true,
-    },
-    ModelPreset {
-        id: "anthropic/claude-haiku-5.5",
-        label: "Claude Haiku 5.5 · Hızlı",
-        provider: Provider::OpenRouter,
-        supports_audio: false,
-    },
-    ModelPreset {
-        id: "anthropic/claude-sonnet-5.5",
-        label: "Claude Sonnet 5.5 · Güçlü",
-        provider: Provider::OpenRouter,
-        supports_audio: false,
-    },
-    ModelPreset {
-        id: "google/gemini-3.8-flash",
-        label: "Gemini 3.8 Flash · Ses + Görsel",
-        provider: Provider::OpenRouter,
-        supports_audio: true,
-    },
-    ModelPreset {
-        id: "qwen/qwen3.8-omni-flash",
-        label: "Qwen 3.8 Omni Flash · Ses + Görsel",
-        provider: Provider::OpenRouter,
-        supports_audio: true,
-    },
-    ModelPreset {
-        id: "llama3.2-vision",
-        label: "Ollama Yerel · Görsel",
-        provider: Provider::Ollama,
-        supports_audio: false,
-    },
+    preset("openai/gpt-6-luna", "GPT-6 Luna · Hızlı", Provider::OpenRouter, false),
+    preset("openai/gpt-6.2-sol", "GPT-6.2 Sol · Güçlü", Provider::OpenRouter, false),
+    preset("openai/gpt-6.3-astra", "GPT-6.3 Astra · Ses + Görsel", Provider::OpenRouter, true),
+    preset("anthropic/claude-haiku-5.5", "Claude Haiku 5.5 · Hızlı", Provider::OpenRouter, false),
+    preset("anthropic/claude-sonnet-5.6", "Claude Sonnet 5.6 · Güçlü", Provider::OpenRouter, false),
+    preset("google/gemini-3.8-flash", "Gemini 3.8 Flash · Ses + Görsel", Provider::OpenRouter, true),
+    preset("qwen/qwen3.8-omni-flash", "Qwen 3.8 Omni Flash · Ses + Görsel", Provider::OpenRouter, true),
+    preset("gpt-6-luna", "GPT-6 Luna · Hızlı", Provider::OpenAI, false),
+    preset("gpt-6.2-sol", "GPT-6.2 Sol · Güçlü", Provider::OpenAI, false),
+    preset("claude-haiku-5-5", "Claude Haiku 5.5 · Hızlı", Provider::Anthropic, false),
+    preset("claude-sonnet-5-6", "Claude Sonnet 5.6 · Güçlü", Provider::Anthropic, false),
+    preset("claude-opus-5-6", "Claude Opus 5.6 · En güçlü", Provider::Anthropic, false),
+    preset("gemini-3.8-flash", "Gemini 3.8 Flash · Ses + Görsel", Provider::Google, true),
+    preset("llama3.2-vision", "Ollama Yerel · Görsel", Provider::Ollama, false),
 ];
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -287,6 +257,18 @@ impl Config {
         None
     }
 
+    /// The name the provider itself knows: "openai/gpt-6-luna" is how OpenRouter calls it.
+    pub fn wire_model(&self) -> String {
+        let vendor = match self.provider {
+            Provider::OpenAI => "openai/",
+            Provider::Anthropic => "anthropic/",
+            Provider::Google => "google/",
+            _ => return self.model.clone(),
+        };
+        let name = self.model.trim_start_matches(vendor);
+        if self.provider == Provider::Anthropic { name.replace('.', "-") } else { name.to_owned() }
+    }
+
     pub fn effective_api_base(&self) -> String {
         let custom = self.api_base.trim().trim_end_matches('/');
         if !custom.is_empty() {
@@ -343,6 +325,18 @@ mod tests {
         assert_eq!(cfg.mode, AgentMode::Act);
         assert_eq!(cfg.safety, SafetyMode::AskRisky);
         assert_eq!(cfg.language, "tr");
+    }
+
+    #[test]
+    fn each_provider_gets_its_own_name() {
+        let named = |provider, model: &str| Config { provider, model: model.into(), ..Config::default() }.wire_model();
+        assert_eq!(named(Provider::OpenRouter, "openai/gpt-6-luna"), "openai/gpt-6-luna");
+        assert_eq!(named(Provider::OpenAI, "openai/gpt-6-luna"), "gpt-6-luna");
+        assert_eq!(named(Provider::Anthropic, "anthropic/claude-haiku-5.5"), "claude-haiku-5-5");
+        assert_eq!(named(Provider::Custom, "a/b.c"), "a/b.c");
+        for provider in Provider::all().iter().filter(|p| **p != Provider::Custom) {
+            assert!(PRESET_MODELS.iter().any(|m| m.provider == *provider), "{provider:?}");
+        }
     }
 
     #[test]

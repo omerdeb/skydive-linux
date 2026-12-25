@@ -169,7 +169,6 @@ impl LlmClient {
         }
         if cfg.provider == Provider::OpenRouter {
             req = req
-                .header("HTTP-Referer", "https://github.com/skydive-linux/skydive-linux")
                 .header("X-Title", "Skydive Linux");
         }
 
@@ -257,6 +256,9 @@ fn friendly_http_error(code: u16, body: &str) -> String {
     clean
 }
 
+/// What the model thinks before it answers counts too.
+const MOST_TOKENS: u32 = 8000;
+
 pub fn build_openai_payload(cfg: &Config, messages: &[Message], tools: &[ToolDef]) -> Value {
     let mut wire_msgs: Vec<Value> = Vec::with_capacity(messages.len() + 2);
     for msg in messages {
@@ -324,10 +326,11 @@ pub fn build_openai_payload(cfg: &Config, messages: &[Message], tools: &[ToolDef
     }
 
     let mut payload = json!({
-        "model": cfg.model,
+        "model": cfg.wire_model(),
         "messages": wire_msgs,
-        "max_tokens": 1400,
     });
+    // OpenAI itself takes only the new name; the others know the old one.
+    payload[if cfg.provider == Provider::OpenAI { "max_completion_tokens" } else { "max_tokens" }] = json!(MOST_TOKENS);
     if !tools.is_empty() {
         let tool_list: Vec<Value> = tools
             .iter()
@@ -497,8 +500,8 @@ pub fn build_anthropic_payload(cfg: &Config, messages: &[Message], tools: &[Tool
         }
     }
     let mut payload = json!({
-        "model": cfg.model,
-        "max_tokens": 1400,
+        "model": cfg.wire_model(),
+        "max_tokens": MOST_TOKENS,
         "system": system_parts.join("\n"),
         "messages": wire_msgs,
     });
@@ -520,6 +523,11 @@ pub fn build_anthropic_payload(cfg: &Config, messages: &[Message], tools: &[Tool
 }
 
 pub fn parse_anthropic_response(body: &Value) -> Result<LlmResponse, String> {
+    if body["stop_reason"] == "refusal" {
+        return Err("Model bu isteği yanıtlamayı reddetti.".into());
+    }
+    // Its thinking is left out, and never sent back: old pictures are taken out of the history, and thinking may only
+    // go back with a history that did not change.
     let content = body["content"]
         .as_array()
         .ok_or_else(|| "Anthropic boş yanıt döndürdü.".to_owned())?;

@@ -112,7 +112,7 @@ const choice = (type, value, items) => group(...items.map(([v, title, detail]) =
   el('label', {className: 'row'}, el('input', {type: 'radio', name: type, checked: v === value, onchange: () => say(type, v)}), el('div', {className: 'what'}, title, el('small', {}, detail)))));
 /** Sent when the person is done with it. */
 const field = (type, value, hint, name) => el('input', {type: 'text', value, placeholder: hint, ariaLabel: name, spellcheck: false, onchange: e => say(type, e.target.value)});
-const model = label => s.turkish ? label : label.replace('Hızlı', 'Fast').replace('Güçlü', 'Strong').replace('Ses + Görsel', 'Voice + Vision').replace('Yerel', 'Local').replace('Görsel', 'Vision').replace('Özel', 'Custom');
+const model = label => s.turkish ? label : label.replace('Hızlı', 'Fast').replace('En güçlü', 'Strongest').replace('Güçlü', 'Strong').replace('Ses + Görsel', 'Voice + Vision').replace('Yerel', 'Local').replace('Görsel', 'Vision').replace('Özel', 'Custom');
 
 const PAGES = {
   provider() {
