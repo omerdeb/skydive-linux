@@ -3,6 +3,7 @@
 use crate::{
     agent::{self, AgentCommand, AgentEvent, AgentRuntime, Runs, Told, Word},
     config::{AgentMode, Config, Provider, SafetyMode, VoiceInputMode, PRESET_MODELS},
+    chatgpt,
     desktop::{
         kwin::Cover,
         shortcuts::{ShortcutEvent, Shortcuts},
@@ -112,6 +113,8 @@ struct App {
     watch: Watch,
     shortcuts: Option<Shortcuts>,
     refused_shortcut: RefCell<Option<String>>,
+    /// The browser is open for the person to sign in.
+    signing: RefCell<Option<tokio::task::AbortHandle>>,
     tts: TtsPlayer,
     voice_out: voice::Out,
     voice_work: std::sync::mpsc::Sender<VoiceChunk>,
@@ -227,6 +230,7 @@ pub fn open(gtk_app: &gtk::Application, demo: bool) {
         watch: Watch::new(move |deed| { let _ = deed_sender.send(deed); }),
         shortcuts: (!demo).then(|| Shortcuts::spawn(key_sender, cfg.global_shortcut.clone())),
         refused_shortcut: RefCell::default(),
+        signing: RefCell::default(),
         tts: TtsPlayer::new(),
         voice_work: voice::spawn_worker(voice_out.clone(), language.clone()),
         voice_out,
@@ -931,8 +935,8 @@ impl App {
         glib::MainContext::default().spawn_local(async move {
             let _ = wait.await;
             let Some(app) = app.upgrade() else { return };
-            let needs_key = provider.env_key_name().is_some() && provider != Provider::Custom && app.model.borrow().cfg.resolve_api_key().is_none();
-            if needs_key {
+            let is_ready = app.model.borrow().cfg.is_ready();
+            if !is_ready {
                 app.open_settings(Some("provider"));
             } else {
                 app.draw_settings();
@@ -948,6 +952,7 @@ impl App {
             }
             return;
         }
+        self.load_models();
         let window = gtk::Window::new(gtk::WindowType::Toplevel);
         window.set_title(&self.say("Skydive Linux Ayarları", "Skydive Linux Settings"));
         // The page has its own title; with one of ours, though empty, the system adds none, and the edges still resize it.
@@ -990,7 +995,14 @@ impl App {
         let Some((_, view)) = &*self.settings.borrow() else { return };
         let m = self.model.borrow();
         let c = &m.cfg;
-        let presets: Vec<_> = PRESET_MODELS.iter().map(|p| json!({"id": p.id, "label": p.label, "provider": p.provider.id(), "audio": p.supports_audio})).collect();
+        let of_plan = chatgpt::models();
+        let mut presets: Vec<_> = PRESET_MODELS
+            .iter()
+            .filter(|p| p.provider != Provider::ChatGpt || of_plan.is_empty())
+            .map(|p| json!({"id": p.id, "label": p.label, "provider": p.provider.id()}))
+            .collect();
+        presets.extend(of_plan.iter().map(|(id, label)| json!({"id": id, "label": label, "provider": chatgpt::SLOT})));
+        let (signed_in, email) = chatgpt::who();
         let providers: Vec<_> = Provider::all().iter().map(|p| json!({"id": p.id(), "label": p.label(), "needsKey": p.env_key_name().is_some()})).collect();
         let state = json!({
             "dark": match c.theme.as_str() { "light" => false, "dark" => true, _ => m.dark },
@@ -998,6 +1010,7 @@ impl App {
             "providers": providers, "presets": presets,
             "provider": c.provider.id(), "model": c.wire_model(), "api_base": c.api_base, "default_base": Config { api_base: String::new(), ..c.clone() }.effective_api_base(),
             "has_key": c.resolve_api_key().is_some(),
+            "plan": {"in": signed_in, "email": email, "waits": self.signing.borrow().is_some()},
             "mode": c.mode, "safety": c.safety, "voice_input": c.voice_input, "hears": c.model_supports_audio(),
             "voice_reply": c.voice_reply, "language": c.language, "max_steps": c.max_steps,
             "shortcut": c.global_shortcut, "refused": *self.refused_shortcut.borrow(),
@@ -1049,6 +1062,15 @@ impl App {
             "quit" => return self.quit(),
             "key" => return self.save_key(text),
             "test" => return self.test(),
+            "sign_in" => return self.sign_in(on),
+            "sign_out" => return self.sign_out(),
+            "usage" => return drop(crate::desktop::browse("https://chatgpt.com/settings/usage")),
+            "stay_out" => {
+                if let Some(attempt) = self.signing.take() {
+                    attempt.abort();
+                }
+                return self.draw_settings();
+            }
             "autostart" => {
                 if let Err(e) = set_autostart(on) {
                     self.notice("autostart", false, &e);
@@ -1101,7 +1123,10 @@ impl App {
         if kind == "provider" {
             // It may already have a key in the keyring.
             let provider = self.model.borrow().cfg.provider;
-            self.later(async move { secrets::load(provider.id()).await }, |app, ()| app.draw_settings());
+            self.later(async move { secrets::load(provider.id()).await }, |app, ()| {
+                app.draw_settings();
+                app.load_models();
+            });
         }
         self.draw_settings();
         self.draw();
@@ -1116,6 +1141,66 @@ impl App {
             if let (Ok(result), Some(app)) = (wait.await, app.upgrade()) {
                 then(&app, result);
             }
+        });
+    }
+
+    /// The models of the account that is signed in.
+    fn load_models(self: &Rc<Self>) {
+        if self.model.borrow().cfg.provider != Provider::ChatGpt || !chatgpt::who().0 || !chatgpt::models().is_empty() {
+            return;
+        }
+        self.later(chatgpt_plan(|plan| async move { plan.load_models().await }), |app, loaded| {
+            if let Err(e) = loaded {
+                app.notice("key", false, &e);
+            }
+            // The one that was chosen may not be in this plan.
+            let models = chatgpt::models();
+            let chosen = app.model.borrow().cfg.wire_model();
+            if !models.is_empty() && !models.iter().any(|m| m.0 == chosen) {
+                let quick = models.iter().find(|m| m.0.contains("luna")).unwrap_or(&models[0]);
+                app.model.borrow_mut().cfg.model = quick.0.clone();
+                let _ = app.model.borrow().cfg.save();
+            }
+            app.draw_settings();
+        });
+    }
+
+    /// The person signs in and agrees in the browser; nothing of it is seen here.
+    fn sign_in(self: &Rc<Self>, other_account: bool) {
+        let attempt = self.rt.spawn(chatgpt_plan(move |plan| async move { plan.sign_in(other_account, crate::desktop::browse).await }));
+        if let Some(before) = self.signing.replace(Some(attempt.abort_handle())) {
+            before.abort();
+        }
+        let waiting = self.say("Tarayıcıda onaylamanız bekleniyor…", "Waiting for you to agree in the browser…");
+        self.notice("key", true, &waiting);
+        self.draw_settings();
+        self.later(attempt, |app, ended| {
+            // Given up, or begun again.
+            let Ok(ended) = ended else { return };
+            app.signing.replace(None);
+            match ended {
+                Ok(_) => {
+                    let text = app.say("İstekler artık ChatGPT planınızdan harcanır.", "Requests now use your ChatGPT plan.");
+                    app.notice("key", true, &text);
+                    app.load_models();
+                }
+                Err(e) => app.notice("key", false, &e),
+            }
+            app.draw_settings();
+            if let Some((window, _)) = &*app.settings.borrow() {
+                window.present();
+            }
+        });
+    }
+
+    fn sign_out(self: &Rc<Self>) {
+        self.later(chatgpt_plan(|plan| async move { plan.sign_out().await }), |app, out| {
+            match out {
+                Ok(true) => app.notice("key", true, &app.say("Çıkış yapıldı.", "Signed out.")),
+                Ok(false) => app.notice("key", false, &app.say("Çıkış yapıldı ama OpenAI onaylamadı. ChatGPT ayarlarından da kaldırabilirsiniz.", "Signed out here, but OpenAI did not confirm it. You can also remove it in the ChatGPT settings.")),
+                Err(e) => app.notice("key", false, &e),
+            }
+            app.draw_settings();
         });
     }
 
@@ -1156,6 +1241,10 @@ impl App {
             Err(e) => app.notice("key", false, &e),
         });
     }
+}
+
+async fn chatgpt_plan<F: std::future::Future>(work: impl FnOnce(chatgpt::Plan) -> F) -> F::Output {
+    work(chatgpt::Plan::new(reqwest::Client::new())).await
 }
 
 thread_local! {

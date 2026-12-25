@@ -4,6 +4,9 @@ use std::{fs, io::Write, os::unix::fs::OpenOptionsExt, path::PathBuf};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Provider {
+    /// The plan of the person, without a key.
+    #[serde(rename = "chatgpt")]
+    ChatGpt,
     OpenRouter,
     OpenAI,
     Anthropic,
@@ -15,6 +18,7 @@ pub enum Provider {
 impl Provider {
     pub fn label(self) -> &'static str {
         match self {
+            Self::ChatGpt => "ChatGPT (planınız)",
             Self::OpenRouter => "OpenRouter",
             Self::OpenAI => "OpenAI",
             Self::Anthropic => "Anthropic",
@@ -27,6 +31,7 @@ impl Provider {
     /// Its name in the keyring and in the Settings page.
     pub fn id(self) -> &'static str {
         match self {
+            Self::ChatGpt => crate::chatgpt::SLOT,
             Self::OpenRouter => "open_router",
             Self::OpenAI => "open_ai",
             Self::Anthropic => "anthropic",
@@ -46,13 +51,14 @@ impl Provider {
             Self::OpenAI => Some("OPENAI_API_KEY"),
             Self::Anthropic => Some("ANTHROPIC_API_KEY"),
             Self::Google => Some("GEMINI_API_KEY"),
-            Self::Ollama => None,
+            Self::ChatGpt | Self::Ollama => None,
             Self::Custom => Some("SKYDIVE_API_KEY"),
         }
     }
 
     pub fn from_str_loose(s: &str) -> Option<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
+            "chatgpt" => Some(Self::ChatGpt),
             "openrouter" => Some(Self::OpenRouter),
             "openai" => Some(Self::OpenAI),
             "anthropic" | "claude" => Some(Self::Anthropic),
@@ -65,6 +71,7 @@ impl Provider {
 
     pub fn all() -> &'static [Provider] {
         &[
+            Self::ChatGpt,
             Self::OpenRouter,
             Self::OpenAI,
             Self::Anthropic,
@@ -119,6 +126,9 @@ pub const PRESET_MODELS: &[ModelPreset] = &[
     preset("anthropic/claude-sonnet-5.6", "Claude Sonnet 5.6 · Güçlü", Provider::OpenRouter, false),
     preset("google/gemini-3.8-flash", "Gemini 3.8 Flash · Ses + Görsel", Provider::OpenRouter, true),
     preset("qwen/qwen3.8-omni-flash", "Qwen 3.8 Omni Flash · Ses + Görsel", Provider::OpenRouter, true),
+    // Until the account says which ones it has.
+    preset("gpt-6-luna", "GPT-6 Luna · Hızlı", Provider::ChatGpt, false),
+    preset("gpt-6.2-sol", "GPT-6.2 Sol · Güçlü", Provider::ChatGpt, false),
     preset("gpt-6-luna", "GPT-6 Luna · Hızlı", Provider::OpenAI, false),
     preset("gpt-6.2-sol", "GPT-6.2 Sol · Güçlü", Provider::OpenAI, false),
     preset("claude-haiku-5-5", "Claude Haiku 5.5 · Hızlı", Provider::Anthropic, false),
@@ -237,6 +247,9 @@ impl Config {
     }
 
     pub fn resolve_api_key(&self) -> Option<String> {
+        if self.provider == Provider::ChatGpt {
+            return None;
+        }
         if let Some(k) = &self.api_key_override {
             let t = k.trim();
             if !t.is_empty() {
@@ -260,7 +273,7 @@ impl Config {
     /// The name the provider itself knows: "openai/gpt-6-luna" is how OpenRouter calls it.
     pub fn wire_model(&self) -> String {
         let vendor = match self.provider {
-            Provider::OpenAI => "openai/",
+            Provider::ChatGpt | Provider::OpenAI => "openai/",
             Provider::Anthropic => "anthropic/",
             Provider::Google => "google/",
             _ => return self.model.clone(),
@@ -276,7 +289,7 @@ impl Config {
         }
         match self.provider {
             Provider::OpenRouter => "https://openrouter.ai/api/v1".into(),
-            Provider::OpenAI => "https://api.openai.com/v1".into(),
+            Provider::ChatGpt | Provider::OpenAI => "https://api.openai.com/v1".into(),
             Provider::Anthropic => "https://api.anthropic.com".into(),
             Provider::Google => "https://generativelanguage.googleapis.com/v1beta/openai".into(),
             Provider::Ollama => "http://127.0.0.1:11434/v1".into(),
@@ -284,7 +297,19 @@ impl Config {
         }
     }
 
+    /// Whether a request can be sent as it is set now.
+    pub fn is_ready(&self) -> bool {
+        match self.provider {
+            Provider::ChatGpt => crate::chatgpt::who().0,
+            Provider::Ollama | Provider::Custom => true,
+            _ => self.resolve_api_key().is_some(),
+        }
+    }
+
     pub fn model_supports_audio(&self) -> bool {
+        if self.provider == Provider::ChatGpt {
+            return false;
+        }
         let m = self.model.to_ascii_lowercase();
         if PRESET_MODELS
             .iter()

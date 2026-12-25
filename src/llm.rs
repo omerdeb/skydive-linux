@@ -140,6 +140,9 @@ impl LlmClient {
         messages: &[Message],
         tools: &[ToolDef],
     ) -> Result<LlmResponse, String> {
+        if cfg.provider == Provider::ChatGpt {
+            return crate::chatgpt::Plan::new(self.http.clone()).chat(cfg, messages, tools).await.inspect_err(|e| log_last_error(e));
+        }
         if cfg.provider == Provider::Anthropic {
             return self.chat_anthropic(cfg, messages, tools).await;
         }

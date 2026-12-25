@@ -280,10 +280,12 @@ impl DesktopController {
         if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
             return Err("Yalnızca http:// veya https:// bağlantıları açılabilir.".into());
         }
-        Command::new("xdg-open")
-            .arg(trimmed)
-            .spawn()
-            .map_err(|e| format!("Bağlantı açılamadı: {e}"))?;
+        browse(trimmed).map_err(|e| format!("Bağlantı açılamadı: {e}"))?;
         Ok(format!("Tarayıcıda açıldı: {trimmed}"))
     }
+}
+
+/// Opens an address in the browser of the person.
+pub fn browse(url: &str) -> std::io::Result<()> {
+    Command::new("xdg-open").arg(url).spawn().map(drop)
 }

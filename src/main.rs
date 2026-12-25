@@ -2,6 +2,7 @@ mod access;
 mod agent;
 #[allow(non_camel_case_types, non_upper_case_globals, dead_code)]
 mod at;
+mod chatgpt;
 mod commands;
 mod config;
 mod desktop;
@@ -66,7 +67,6 @@ fn run_doctor() -> Result<(), String> {
     let portal_rd = check_portal_iface("org.freedesktop.portal.RemoteDesktop");
     let portal_sc = check_portal_iface("org.freedesktop.portal.ScreenCast");
     let portal_gs = check_portal_iface("org.freedesktop.portal.GlobalShortcuts");
-    let key_present = cfg.resolve_api_key().is_some();
 
     let report = serde_json::json!({
         "version": env!("CARGO_PKG_VERSION"),
@@ -74,7 +74,7 @@ fn run_doctor() -> Result<(), String> {
         "desktop": env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(),
         "provider": cfg.provider,
         "model": cfg.model,
-        "api_key_present": key_present,
+        "ready": cfg.is_ready(),
         "whisper_model": model,
         "parec": parec,
         "layer_shell": layer,

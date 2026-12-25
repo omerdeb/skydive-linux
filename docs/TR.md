@@ -24,7 +24,7 @@ Debian 13 ve üstünde, `./tools/build-deb` ile oluşan paketle:
 sudo apt install ./dist/skydive-linux_0.4.0_amd64.deb
 ```
 
-Menüden **Skydive Linux**'u açın. İlk açılışta Ayarlar gelir, sağlayıcınızın anahtarını yapıştırın. Anahtar sistem anahtarlığında saklanır.
+Menüden **Skydive Linux**'u açın. İlk açılışta Ayarlar gelir: **ChatGPT ile devam et** deyip anahtarsız, kendi planınızla kullanın ya da başka bir sağlayıcının anahtarını yapıştırın. İkisi de sistem anahtarlığında saklanır.
 
 Fareye ve klavyeye dokunduğunuzu fark etmesi için kullanıcınızın `/dev/input` okuyabilmesi gerekir: `sudo usermod -aG input $USER`, sonra oturumu yenileyin. Bu izinle çalıştırdığınız her program da onları okuyabilir. İzin yoksa `Esc` ve kısayol yine durdurur.
 

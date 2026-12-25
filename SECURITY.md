@@ -12,4 +12,6 @@
 
 **Keys.** API keys are kept in the Secret Service keyring. Without one they are kept in `~/.config/skydive-linux/config.toml`, readable only by you.
 
+**ChatGPT.** Signing in happens in your browser, on the page of OpenAI: Skydive never sees your password. It gets a token that can use your plan and read your name and e-mail, not your conversations. The token is kept in the keyring and goes only to OpenAI. Sign out in Settings, or remove the app in the settings of ChatGPT.
+
 Please report problems privately, through the security page of the repository, without real credentials or personal screenshots.

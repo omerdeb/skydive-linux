@@ -26,7 +26,7 @@ pub fn cached(provider: &str) -> Option<String> {
     known().read().ok()?.get(provider)?.clone()
 }
 
-fn remember(provider: &str, key: Option<String>) {
+pub fn remember(provider: &str, key: Option<String>) {
     if let Ok(mut known) = known().write() {
         known.insert(provider.to_owned(), key);
     }
@@ -119,12 +119,14 @@ pub async fn load(provider: &str) {
 }
 
 pub async fn save(provider: &str, label: &str, key: &str) -> Result<(), String> {
+    remember(provider, Some(key.to_owned()));
+    // Tests never touch the keyring of whoever runs them.
+    if cfg!(test) {
+        return Ok(());
+    }
     let write = async { Keyring::open().await?.write(provider, label, key).await };
     match tokio::time::timeout(PATIENCE, write).await {
-        Ok(Ok(())) => {
-            remember(provider, Some(key.to_owned()));
-            Ok(())
-        }
+        Ok(Ok(())) => Ok(()),
         Ok(Err(e)) => Err(format!("Anahtarlık kullanılamadı: {e}")),
         Err(_) => Err("Anahtarlık yanıt vermedi.".into()),
     }

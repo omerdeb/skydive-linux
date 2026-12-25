@@ -32,7 +32,7 @@ On Debian 13 or newer, with the package that `./tools/build-deb` makes:
 sudo apt install ./dist/skydive-linux_0.4.0_amd64.deb
 ```
 
-Start **Skydive Linux** from the menu. The first time it opens Settings, where you paste the key of your provider. The key is kept in the keyring of the system.
+Start **Skydive Linux** from the menu. The first time it opens Settings, where you either choose **Continue with ChatGPT** and use the plan you already pay for, without a key, or paste the key of another provider. Both are kept in the keyring of the system.
 
 For Skydive to notice your mouse and keyboard, your user must be able to read `/dev/input` (`sudo usermod -aG input $USER`, then sign in again). Any program you run can then read them too. Without it, `Esc` and the shortcut still stop it.
 
@@ -53,6 +53,7 @@ cargo build --release
 | `src/ui.rs` | The state of the bar, the pill, the answer and Settings. The pages in `ui/` only draw it. |
 | `src/agent.rs` | The loop: look, act, look again. Also what is asked first. |
 | `src/fast.rs` | What is certain enough to do without a model. |
+| `src/chatgpt.rs` | Sign in with ChatGPT, and the requests that go to the plan. |
 | `src/desktop/` | The hands and the eyes: KWin on Plasma, the desktop portals or X11 elsewhere. |
 | `src/access.rs` | The names and places of the buttons, through AT-SPI. |
 | `src/voice.rs` | The microphone and Whisper. |
