@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Skydive Linux</title>
+<style>
+:root {
+  color-scheme: dark; --ink: #fff; --faint: rgb(255 255 255 / .62); --window: #222226; --side: #2e2e32; --card: rgb(255 255 255 / .08); --line: rgb(255 255 255 / .09);
+  --edge: rgb(255 255 255 / .12); --button: rgb(255 255 255 / .1); --over: rgb(255 255 255 / .16); --accent: #3a8bff; --good: #78e9ab; --bad: #ff938c;
+}
+.light {
+  color-scheme: light; --ink: #1c1c20; --faint: rgb(28 28 32 / .66); --window: #fafafb; --side: #ebebed; --card: #fff; --line: rgb(0 0 0 / .08);
+  --edge: rgb(0 0 0 / .16); --button: rgb(0 0 0 / .08); --over: rgb(0 0 0 / .13); --accent: #0865df; --good: #007c3d; --bad: #c30000;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; background: transparent; overflow: hidden; }
+#window {
+  height: 100%; display: grid; grid-template-columns: 220px 1fr; border-radius: 14px; border: 1px solid var(--edge); overflow: hidden; background: var(--window); color: var(--ink);
+  font: 14px/1.4 system-ui, sans-serif; cursor: default; user-select: none; -webkit-user-select: none;
+}
+aside { background: var(--side); display: flex; flex-direction: column; min-height: 0; }
+.head { height: 48px; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 700; position: relative; }
+nav { padding: 0 8px 8px; display: grid; gap: 2px; overflow-y: auto; }
+nav button { all: unset; box-sizing: border-box; height: 38px; padding: 0 12px; border-radius: 9px; display: flex; align-items: center; gap: 12px; }
+nav button:hover { background: rgb(127 127 127 / .12); }
+nav button[aria-current=page] { background: rgb(127 127 127 / .24); font-weight: 600; }
+svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+#shut { position: absolute; right: 10px; width: 26px; height: 26px; padding: 0; min-height: 0; border-radius: 13px; display: grid; place-items: center; }
+#shut svg { width: 15px; height: 15px; }
+#page { flex: 1; overflow-y: auto; padding: 10px 36px 32px; }
+#page > div { max-width: 560px; margin: 0 auto; }
+h2 { font-size: 14px; font-weight: 700; margin: 22px 0 8px; }
+.about { color: var(--faint); margin-bottom: 14px; }
+.group { background: var(--card); border-radius: 12px; }
+.light .group { box-shadow: 0 0 0 1px rgb(0 0 0 / .05), 0 1px 3px rgb(0 0 0 / .08); }
+.row { min-height: 54px; padding: 9px 14px; display: flex; align-items: center; gap: 14px; }
+.row + .row { border-top: 1px solid var(--line); }
+.what { flex: 1; min-width: 0; }
+.what small, .note { display: block; font-size: 12.5px; color: var(--faint); }
+.note { margin: 9px 4px 0; user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; }
+.good { color: var(--good); } .bad { color: var(--bad); }
+.status { font-size: 13px; text-align: right; max-width: 260px; }
+button, select, input { font: inherit; color: var(--ink); outline: none; }
+.push { border: 0; min-height: 34px; padding: 0 16px; border-radius: 9px; background: var(--button); font-weight: 600; flex: none; }
+.push:hover, #shut:hover { background: var(--over); }
+#shut { border: 0; background: var(--button); }
+.push.main { background: #0865df; color: #fff; } .push.main:hover { background: #0652b8; }
+.push.danger { color: var(--bad); }
+input[type=text], input[type=password], select { height: 34px; border-radius: 9px; border: 1.5px solid transparent; background: var(--button); padding: 0 11px; width: 250px; }
+select { -webkit-appearance: none; appearance: none; padding-right: 30px; text-overflow: ellipsis; }
+.pick { position: relative; flex: none; } .pick svg { position: absolute; right: 10px; top: 10px; width: 14px; height: 14px; pointer-events: none; }
+input:focus-visible, select:focus-visible, button:focus-visible { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 1px; }
+input[type=text]:focus, input[type=password]:focus { border-color: var(--accent); outline: none; }
+.switch { -webkit-appearance: none; appearance: none; width: 46px; height: 26px; border-radius: 13px; background: rgb(127 127 127 / .38); position: relative; flex: none; transition: background .15s; }
+.switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 10px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: transform .15s; }
+.switch:checked { background: var(--accent); } .switch:checked::after { transform: translateX(20px); }
+label.row input[type=radio] { -webkit-appearance: none; appearance: none; width: 20px; height: 20px; border-radius: 10px; border: 2px solid var(--faint); flex: none; }
+label.row input[type=radio]:checked { border: 6px solid var(--accent); background: #fff; }
+code { font: 12.5px ui-monospace, monospace; user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div id="window">
+<aside><div class="head" data-drag>Skydive Linux</div><nav id="nav"></nav></aside>
+<main><div class="head" data-drag><span id="title"></span><button id="shut"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div><div id="page"><div id="body"></div></div></main>
+</div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const say = (type, value, more) => window.webkit?.messageHandlers.skydive.postMessage(JSON.stringify({type, value, ...more}));
+const ICONS = {
+  provider: '<rect x="3.500" y="4" width="17" height="6.500" rx="2"/><rect x="3.500" y="13.500" width="17" height="6.500" rx="2"/><path d="M7 7.250h.01M7 16.750h.01"/>',
+  voice: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/>',
+  shortcut: '<rect x="2.500" y="6" width="19" height="12" rx="2.500"/><path d="M6.500 10h.01M10 10h.01M14 10h.01M17.500 10h.01M8 14h8"/>',
+  actions: '<path d="M5 3.500l13.500 7.800-5.900 1.500-2.900 5.500z"/>',
+  confirmations: '<path d="M12 3l7 2.600v5.600c0 4.400-2.900 7.900-7 9.800-4.100-1.900-7-5.400-7-9.800V5.600z"/><path d="M9 12l2.200 2.200L15.200 10"/>',
+  appearance: '<circle cx="12" cy="12" r="8.500"/><path d="M12 3.500v17a8.500 8.500 0 0 0 0-17z" fill="currentColor"/>',
+  permissions: '<rect x="5" y="10.500" width="14" height="9.500" rx="2.500"/><path d="M8 10.500V8a4 4 0 0 1 8 0v2.500"/>',
+  privacy: '<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="2.800"/>',
+  general: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+};
+const DOWN = '<path d="M6 9.500l6 6 6-6"/>';
+let s, t, now = 'provider', recording = false;
+const typed = {}, notices = {};
+
+/** An element; text is only ever text. */
+function el(name, set = {}, ...inside) {
+  const e = document.createElement(name);
+  for (const [k, v] of Object.entries(set)) k.startsWith('on') ? e.addEventListener(k.slice(2), v) : k in e ? e[k] = v : e.setAttribute(k, v);
+  e.append(...inside.filter(i => i != null));
+  return e;
+}
+const icon = paths => { const e = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); e.setAttribute('viewBox', '0 0 24 24'); e.innerHTML = paths; return e; };
+const group = (...rows) => el('div', {className: 'group'}, ...rows);
+const row = (title, detail, ...controls) => el('div', {className: 'row'}, el('div', {className: 'what'}, title, detail ? el('small', {}, detail) : null), ...controls);
+const about = text => el('p', {className: 'about'}, text);
+const note = text => el('p', {className: 'note'}, text);
+const heading = text => el('h2', {}, text);
+const push = (text, work, look = '') => el('button', {className: `push ${look}`, onclick: work}, text);
+const toggle = (type, on, name) => el('input', {type: 'checkbox', className: 'switch', role: 'switch', checked: on, ariaLabel: name, onchange: e => say(type, e.target.checked)});
+const status = (good, text) => el('span', {className: `status ${good ? 'good' : 'bad'}`}, text);
+const notice = about => notices[about] ? el('p', {className: `note ${notices[about].good ? '' : 'bad'}`, role: 'status'}, notices[about].text) : null;
+const list = (type, value, items, name) => {
+  const e = el('select', {ariaLabel: name, onchange: e => say(type, e.target.value)}, ...items.map(([v, l]) => el('option', {value: v}, l)));
+  e.value = value;
+  return el('span', {className: 'pick'}, e, icon(DOWN));
+};
+const choice = (type, value, items) => group(...items.map(([v, title, detail]) =>
+  el('label', {className: 'row'}, el('input', {type: 'radio', name: type, checked: v === value, onchange: () => say(type, v)}), el('div', {className: 'what'}, title, el('small', {}, detail)))));
+/** Sent when the person is done with it. */
+const field = (type, value, hint, name) => el('input', {type: 'text', value, placeholder: hint, ariaLabel: name, spellcheck: false, onchange: e => say(type, e.target.value)});
+const model = label => s.turkish ? label : label.replace('Hızlı', 'Fast').replace('Güçlü', 'Strong').replace('Ses + Görsel', 'Voice + Vision').replace('Yerel', 'Local').replace('Görsel', 'Vision').replace('Özel', 'Custom');
+
+const PAGES = {
+  provider() {
+    const presets = s.presets.filter(p => p.provider === s.provider);
+    const known = presets.some(p => p.id === s.model);
+    const chosen = s.providers.find(p => p.id === s.provider);
+    const key = el('input', {type: 'password', value: typed.key ?? '', autocomplete: 'off', ariaLabel: t('API anahtarı', 'API key'),
+      placeholder: s.has_key ? t('Kayıtlı', 'Saved') : t('Anahtarı yapıştırın', 'Paste the key'), oninput: e => { typed.key = e.target.value; }, onkeydown: e => e.key === 'Enter' && save()});
+    const save = () => { say('key', key.value); typed.key = ''; key.value = ''; };
+    return [
+      about(t('İsteklerinizi anlayan yapay zekâ. Uygulama açmak gibi basit komutlar onsuz da çalışır.', 'The AI that understands what you ask. Simple commands such as opening an app work without it.')),
+      group(
+        row(t('Sağlayıcı', 'Provider'), '', list('provider', s.provider, s.providers.map(p => [p.id, model(p.label)]), t('Sağlayıcı', 'Provider'))),
+        presets.length ? row('Model', '', list('model', known ? s.model : '', [...presets.map(p => [p.id, model(p.label)]), ...(known ? [] : [['', t('Başka', 'Other')]])], 'Model')) : null,
+        row(t('Model adı', 'Model name'), t('Listede yoksa buraya yazın', 'Type it here when it is not in the list'), field('model', s.model, 'model', t('Model adı', 'Model name'))),
+        row(t('Adres', 'Address'), t('Boşsa sağlayıcının kendi adresi', 'Empty means the provider’s own'), field('api_base', s.api_base, s.default_base, t('Adres', 'Address'))),
+        chosen?.needsKey ? row(t('API anahtarı', 'API key'), '', key) : null,
+      ),
+      el('div', {className: 'row', style: 'padding:12px 0 0;justify-content:flex-end'}, push(chosen?.needsKey ? t('Kaydet ve dene', 'Save and try') : t('Dene', 'Try'), save, 'main')),
+      notice('key'),
+    ];
+  },
+  voice: () => [
+    group(
+      row(t('Mikrofon', 'Microphone'), '', status(s.has_microphone, s.has_microphone ? t('Hazır', 'Ready') : t('parec bulunamadı', 'parec is missing'))),
+      row(t('Konuşma modeli', 'Speech model'), 'Whisper large-v3-turbo', status(s.has_voice, s.has_voice ? t('Hazır', 'Ready') : t('Model dosyası yok', 'The model file is missing'))),
+      row(t('Yanıtları seslendir', 'Read answers aloud'), '', toggle('voice_reply', s.voice_reply, t('Yanıtları seslendir', 'Read answers aloud'))),
+    ),
+    heading(t('Konuşmanız nasıl anlaşılsın', 'How your voice is understood')),
+    choice('voice_input', s.voice_input, [
+      ['local_whisper', t('Bu bilgisayarda', 'On this computer'), t('Sesiniz bilgisayardan çıkmaz, yalnız yazıya dökülmüş hali gider.', 'Your voice stays here; only the text is sent.')],
+      ['direct_audio', t('Modele ses olarak', 'As sound to the model'), s.hears ? t('Kayıt seçili modele gönderilir.', 'The recording is sent to the chosen model.') : t('Seçili model ses anlamıyor, bilgisayarda çevrilir.', 'The chosen model does not take sound: it is written down here.')],
+    ]),
+  ],
+  shortcut: () => [
+    about(t('Kısa basınca çubuk açılır. Basılı tutunca dinler, bırakınca gönderir. Çalışırken basınca durdurur.', 'Tap to open the bar. Hold to speak, let go to send. While it works, press to stop it.')),
+    group(row(t('Kısayol', 'Shortcut'), '', recorder())),
+    s.refused ? el('p', {className: 'note bad'}, s.refused) : null,
+  ],
+  actions: () => [
+    choice('mode', s.mode, [
+      ['act', t('Yap', 'Do it'), t('Sizin için tıklar, yazar ve uygulamaları kullanır.', 'Clicks, types and uses the apps for you.')],
+      ['guide', t('Göster', 'Show me'), t('Hiçbir şeye dokunmaz, nereye basacağınızı ekranda gösterir.', 'Touches nothing; shows on the screen where to press.')],
+      ['dry_run', t('Önizle', 'Preview'), t('Ne yapacağını söyler, yapmaz.', 'Says what it would do, and does not do it.')],
+    ]),
+    heading(t('Sınır', 'Limit')),
+    group(row(t('Bir istekte en çok adım', 'Most steps in one request'), '', limit())),
+  ],
+  confirmations: () => [
+    about(t('Terminal komutları her zaman sorulur. Yanıt gelmezse yapılmaz.', 'Terminal commands are always asked about. No answer means no.')),
+    choice('safety', s.safety, [
+      ['ask_risky', t('Riskli işlemlerde sor', 'Ask when it is risky'), t('Silme, gönderme, ödeme ve paylaşma', 'Deleting, sending, paying and sharing')],
+      ['ask_every_step', t('Her adımda sor', 'Ask at every step'), t('Hiçbir şey siz onaylamadan yapılmaz.', 'Nothing is done before you confirm it.')],
+      ['autonomous', t('Sorma', 'Do not ask'), t('Terminal komutları dışında hepsini kendi yapar.', 'It does everything but terminal commands by itself.')],
+    ]),
+  ],
+  appearance: () => [
+    group(
+      row(t('Tema', 'Theme'), '', list('theme', s.theme, [['system', t('Sistemle aynı', 'Same as the system')], ['light', t('Açık', 'Light')], ['dark', t('Koyu', 'Dark')]], t('Tema', 'Theme'))),
+      row(t('Ekranda göster', 'Show on the screen'), t('Bastığı yeri çerçeve ve imleçle gösterir', 'Marks where it presses with a frame and an arrow'), toggle('show_marks', s.show_marks, t('Ekranda göster', 'Show on the screen'))),
+    ),
+  ],
+  permissions: () => [
+    group(
+      row(t('Ekran ve girdi', 'Screen and input'), {kwin: 'KDE Plasma', x11: 'X11'}[s.way] ?? t('Masaüstü portalı', 'Desktop portal'), s.connected ? status(true, t('Bağlı', 'Connected')) : push(t('Bağlan', 'Connect'), () => say('connect'))),
+      row(t('Sizi fark etme', 'Noticing you'), t('Fareye ya da klavyeye dokununca durması için', 'So that it stops when you touch the mouse or the keyboard'),
+        status(s.sees_person, s.sees_person ? t('Açık', 'On') : t('Yalnız Esc durdurur', 'Only Esc stops it'))),
+    ),
+    s.sees_person ? null : note(t('Açmak için kullanıcınızın /dev/input okuyabilmesi gerekir (input grubu).', 'To turn it on, your user must be able to read /dev/input (the input group).')),
+    ['kwin', 'x11'].includes(s.way) ? null : el('div', {className: 'row', style: 'padding:12px 0 0;justify-content:flex-end'}, push(t('İzni sıfırla', 'Reset the permission'), () => say('reset'))),
+  ],
+  privacy: () => [
+    about(t('İsteğiniz ve ekran görüntüsü yalnız siz bir şey istediğinizde seçtiğiniz sağlayıcıya gider. Şifre alanları karartılır. Anahtarınız sistem anahtarlığında durur.',
+      'What you ask and a picture of the screen go to your provider only when you ask for something. Password fields are blacked out. Your key is kept in the system keyring.')),
+    group(row(t('Konuşma geçmişi', 'Conversation'), t('Yalnız bellekte tutulur, kapanınca silinir', 'Kept in memory only, gone when it closes'), push(t('Şimdi sil', 'Forget it now'), () => say('forget'), 'danger'))),
+    notice('forget'),
+  ],
+  general: () => [
+    group(
+      row(t('Dil', 'Language'), '', list('language', s.turkish ? 'tr' : 'en', [['tr', 'Türkçe'], ['en', 'English']], t('Dil', 'Language'))),
+      row(t('Oturumla başlat', 'Start with the session'), '', toggle('autostart', s.autostart, t('Oturumla başlat', 'Start with the session'))),
+    ),
+    notice('autostart'), notice('save'),
+    heading('MCP'),
+    group(row(t('Diğer yapay zekâ araçları', 'Other AI tools'), t('Bu komutu MCP sunucusu olarak ekleyin', 'Add this command as an MCP server')), el('div', {className: 'row'}, el('code', {}, `"${s.program}" --mcp`))),
+    heading(t('Hakkında', 'About')),
+    group(row('Skydive Linux', s.version, push(t('Çık', 'Quit'), () => say('quit'), 'danger'))),
+  ],
+};
+
+function limit() {
+  const e = el('select', {ariaLabel: t('Adım', 'Steps'), onchange: e => say('max_steps', Number(e.target.value))}, ...[...new Set([10, 25, 50, 100, s.max_steps])].sort((a, b) => a - b).map(n => el('option', {value: n}, String(n))));
+  e.value = s.max_steps;
+  return el('span', {className: 'pick'}, e, icon(DOWN));
+}
+
+function recorder() {
+  const stop = () => { recording = false; paint(); };
+  const b = push(recording ? t('Tuşlara basın…', 'Press the keys…') : s.shortcut.split('+').map(k => k.length > 1 ? k[0].toUpperCase() + k.slice(1).toLowerCase() : k.toUpperCase()).join(' + '), () => { recording = true; paint(); $('record').focus(); }, recording ? 'main' : '');
+  b.id = 'record';
+  b.addEventListener('blur', () => recording && stop());
+  b.addEventListener('keydown', e => {
+    if (!recording) return;
+    e.preventDefault();
+    if (['Control', 'Shift', 'Alt', 'Meta', 'AltGraph', 'OS', 'Super'].includes(e.key)) return;
+    if (e.key === 'Escape') return stop();
+    const held = [[e.ctrlKey, 'CTRL'], [e.altKey, 'ALT'], [e.shiftKey, 'SHIFT'], [e.metaKey, 'META']].filter(h => h[0]).map(h => h[1]);
+    // The key without Shift: Shift+1 is not "!".
+    const key = e.code === 'Space' ? 'space' : /^Digit\d$/.test(e.code) ? e.code[5] : e.key;
+    // A key by itself would be taken from every text.
+    if (!/^F\d+$/.test(key) && !held.some(h => h !== 'SHIFT')) return;
+    recording = false;
+    say('shortcut', [...held, key].join('+'));
+    paint();
+  });
+  return b;
+}
+
+function paint() {
+  const titles = {provider: t('Yapay zekâ', 'AI'), voice: t('Ses', 'Voice'), shortcut: t('Kısayol', 'Shortcut'), actions: t('Eylemler', 'Actions'), confirmations: t('Onaylar', 'Confirmations'),
+    appearance: t('Görünüm', 'Appearance'), permissions: t('İzinler', 'Permissions'), privacy: t('Gizlilik', 'Privacy'), general: t('Genel', 'General')};
+  document.body.classList.toggle('light', !s.dark);
+  document.documentElement.lang = s.turkish ? 'tr' : 'en';
+  $('shut').ariaLabel = t('Kapat', 'Close');
+  $('title').textContent = titles[now];
+  const at = document.activeElement?.ariaLabel;
+  $('nav').replaceChildren(...Object.entries(titles).map(([id, title]) => el('button', {onclick: () => go(id), ...(id === now && {'aria-current': 'page'})}, icon(ICONS[id]), title)));
+  $('body').replaceChildren(...PAGES[now]().filter(Boolean));
+  // The page is made again after each change: whoever uses the keyboard stays where they were.
+  if (at) [...document.querySelectorAll('[aria-label]')].find(e => e.ariaLabel === at)?.focus({preventScroll: true});
+}
+
+function go(id) {
+  if (!PAGES[id]) return;
+  now = id;
+  recording = false;
+  $('page').scrollTop = 0;
+  if (s) paint();
+}
+
+window.go = go;
+window.draw = state => {
+  const was = s && JSON.stringify(s);
+  s = state;
+  t = (turkish, english) => s.turkish ? turkish : english;
+  // Nothing new: what is being typed is left alone.
+  if (was !== JSON.stringify(s)) paint();
+};
+window.notice = n => { notices[n.about] = n; if (s) paint(); };
+$('shut').addEventListener('click', () => say('close'));
+for (const head of document.querySelectorAll('[data-drag]')) head.addEventListener('mousedown', e => e.button === 0 && !e.target.closest('button') && say('drag', null, {at: [e.screenX, e.screenY]}));
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !recording) say('close'); });
+say('ready');
+</script>
+</body>
+</html>

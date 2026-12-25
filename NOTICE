@@ -1,0 +1,30 @@
+Skydive Linux is an independent community project. No upstream endorsement is implied.
+The application code is Apache-2.0. See LICENSE.
+
+src/commands.rs adapts a subset of KWin shortcut identifiers from
+sujaisubbanna/utter-assistant utter/context/backends/kwin_dbus.py
+(6f2ee854b9d9e38f97a0ec65e2cbbac51c0aa5ea), Apache-2.0, Utter contributors.
+The original Turkish dictation prototype drew on hemreduru/opensky-desktop
+crates/opensky/src/speech.rs (292e5821b2ad4d5ca11b7db6423a4106ab7c3d1e).
+Copyright (c) 2026 hemreduru and OpenSky Desktop contributors. MIT, see licenses/OpenSky.txt.
+The credential filter in src/redact.rs drew on ThinkFlowLab/openSkydive
+bridge/openskydive_bridge/redact.py (022927e9a954f45b87872b8f28349d48902629bf),
+Apache-2.0. ThinkFlowLab and openSkydive contributors.
+src/desktop/wayland.rs adapts the self-framing PipeWire GStreamer PNG capture
+pattern from lymvista/DeskDive src/desktop/wayland.rs (MIT OR Apache-2.0).
+Copyright (c) 2026 DeskDive contributors. See licenses/DeskDive.txt.
+
+The look in ui/ and src/overlay.rs, the script and the approach in
+src/desktop/kwin.js and src/desktop/kwin.rs, and the pictures in pointer/ come from
+Versailles (https://github.com/graseeel/Versailles), Apache-2.0, changed for this
+project. Copyright 2026 The Versailles Authors.
+
+The binary links whisper.cpp 4979e04f5dcaccb36057e059bbaed8a2f5288315
+(MIT). src/ffi.rs was generated from its public API. Packages include the
+multilingual Whisper large-v3-turbo model quantized by ggerganov for
+whisper.cpp (ggml-large-v3-turbo-q5_0.bin), MIT. See licenses/whisper.cpp.txt
+and licenses/Whisper.txt. Source archives contain neither library nor weights.
+
+src/at.rs contains generated declarations for Debian 13 libatspi, dynamically
+linked under LGPL-2.1-or-later. See licenses/LGPL-2.1.txt. GTK and gtk-layer-shell
+are independent shared libraries. Cargo.lock records Rust dependency versions.

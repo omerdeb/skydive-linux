@@ -1,0 +1,525 @@
+//! The AT-SPI client lives in a short-lived child, isolated from GTK's event loop.
+// The names the C library gives them.
+#![allow(non_upper_case_globals)]
+
+use crate::{
+    at::*,
+    commands::{norm, Reply},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    ffi::{CStr, CString},
+    io::{Read, Write},
+    process::{Command, Stdio},
+    ptr::null_mut,
+    time::{Duration, Instant},
+};
+
+#[repr(C)]
+struct AtspiComponent {
+    _private: [u8; 0],
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+struct AtspiRect {
+    x: gint,
+    y: gint,
+    width: gint,
+    height: gint,
+}
+
+unsafe extern "C" {
+    fn atspi_accessible_get_component_iface(obj: *mut AtspiAccessible) -> *mut AtspiComponent;
+    fn atspi_component_get_extents(
+        obj: *mut AtspiComponent,
+        ctype: gint,
+        error: *mut *mut GError,
+    ) -> *mut AtspiRect;
+    fn atspi_accessible_get_role_name(
+        obj: *mut AtspiAccessible,
+        error: *mut *mut GError,
+    ) -> *mut gchar;
+}
+
+const ATSPI_COORD_TYPE_SCREEN: gint = 0;
+const ATSPI_COORD_TYPE_WINDOW: gint = 1;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct UiElement {
+    pub role: String,
+    pub name: String,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    /// A password goes there.
+    pub secret: bool,
+    pub focused: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct UiTreeSnapshot {
+    pub app: String,
+    pub window: String,
+    pub elements: Vec<UiElement>,
+    /// The other open windows.
+    #[serde(default)]
+    pub others: Vec<String>,
+}
+
+/// Programs say what they show only when somebody wants to know.
+pub async fn wake() {
+    let set = async {
+        let bus = zbus::Connection::session().await?;
+        let body = ("org.a11y.Status", "IsEnabled", zbus::zvariant::Value::from(true));
+        bus.call_method(Some("org.a11y.Bus"), "/org/a11y/bus", Some("org.freedesktop.DBus.Properties"), "Set", &body).await
+    };
+    if let Err(e) = set.await {
+        eprintln!("accessibility: {e}");
+    }
+}
+
+impl UiTreeSnapshot {
+    /// For the model, in the 0..1000 of the screen it sees, when that screen is known.
+    pub fn format_compact(&self, screen: Option<(i32, i32, u32, u32)>) -> String {
+        if self.app.is_empty() && self.elements.is_empty() && self.others.is_empty() {
+            return String::new();
+        }
+        let mut out = format!("Aktif Uygulama: {} | Pencere: {}\n", self.app, self.window);
+        for el in &self.elements {
+            let (x, y) = (el.x + el.w / 2, el.y + el.h / 2);
+            let place = match screen {
+                Some((left, top, w, h)) if w > 0 && h > 0 => {
+                    let at = |v: i32, from: i32, size: u32| (v - from) as f64 * 1000.0 / size as f64;
+                    let (x, y) = (at(x, left, w), at(y, top, h));
+                    if !(0.0..=1000.0).contains(&x) || !(0.0..=1000.0).contains(&y) {
+                        continue;
+                    }
+                    format!("{x:.0},{y:.0}")
+                }
+                _ => format!("{x}px,{y}px"),
+            };
+            let note = if el.secret { " (şifre alanı)" } else if el.focused { " (odakta)" } else { "" };
+            out.push_str(&format!("- [{}] \"{}\" @ {place}{note}\n", el.role, el.name));
+        }
+        if !self.others.is_empty() {
+            out.push_str(&format!("Diğer açık pencereler: {}\n", self.others.join(" · ")));
+        }
+        out
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Target {
+    spec: Value,
+    identity: Value,
+}
+
+impl Target {
+    pub fn label(&self) -> String {
+        let s = |i: usize| self.spec[i].as_str().unwrap_or("");
+        format!(
+            "{} › {} › {}\n{}",
+            s(0),
+            self.identity[1].as_str().unwrap_or(""),
+            s(1),
+            if s(2).is_empty() {
+                "Düğmeye bas".into()
+            } else {
+                format!("Yaz • {}", s(2))
+            }
+        )
+    }
+    pub fn apply(&self) -> Reply {
+        query(&self.spec, &self.identity)?;
+        Ok("Uygulama işlemi kabul etti.".into())
+    }
+}
+
+pub fn parse(t: &str) -> Result<Option<Target>, String> {
+    let Some((app, tail)) = t.trim().trim_end_matches('.').split_once(" içinde ") else {
+        return Ok(None);
+    };
+    let (name, text) = if let Some(name) = tail
+        .strip_suffix(" düğmesine bas")
+        .or_else(|| tail.strip_suffix(" düğmesine tıkla"))
+    {
+        (name, "")
+    } else if let Some((n, v)) = tail
+        .strip_suffix(" yaz")
+        .and_then(|t| t.split_once(" alanına "))
+    {
+        (n, v)
+    } else {
+        return Ok(None);
+    };
+    if [app, name].iter().any(|s| s.trim().is_empty())
+        || t.chars().count() > 160
+        || t.chars().any(char::is_control)
+    {
+        return Err("Daha kısa bir hedef seçin.".into());
+    }
+    let spec = json!([app, name, text]);
+    let identity = query(&spec, &Value::Null)?;
+    Ok(Some(Target { spec, identity }))
+}
+
+fn query(spec: &Value, id: &Value) -> Result<Value, String> {
+    let mut proc = Command::new("timeout")
+        .args(["8s"])
+        .arg(std::env::current_exe().unwrap())
+        .arg("--access-worker")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    proc.stdin
+        .take()
+        .unwrap()
+        .write_all(json!([spec, id]).to_string().as_bytes())
+        .map_err(|e| e.to_string())?;
+    let output = proc.wait_with_output().map_err(|e| e.to_string())?;
+    serde_json::from_slice(&output.stdout)
+        .map_err(|_| "Tek ve görünür hedef bulunamadı veya hedef değişti.".into())
+}
+
+pub fn inspect_active_ui() -> Option<UiTreeSnapshot> {
+    run_inspector(&[])
+}
+
+/// The window of a program. On Wayland a program only knows the places inside its own window: `origin` is where that begins.
+pub fn inspect(pid: i32, title: &str, origin: Option<(i32, i32)>) -> Option<UiTreeSnapshot> {
+    let mut args = vec![pid.to_string(), title.to_owned()];
+    if let Some((x, y)) = origin {
+        args.extend([x.to_string(), y.to_string()]);
+    }
+    run_inspector(&args)
+}
+
+fn run_inspector(args: &[String]) -> Option<UiTreeSnapshot> {
+    let exe = std::env::current_exe().ok()?;
+    let output = Command::new("timeout")
+        .args(["3s"])
+        .arg(exe)
+        .arg("--inspect-ui")
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    serde_json::from_slice(&output.stdout).ok()
+}
+
+pub fn inspect_worker(args: &[String]) {
+    let number = |i: usize| args.get(i).and_then(|a| a.parse::<i32>().ok());
+    let wanted = number(0).map(|pid| (pid, args.get(1).cloned().unwrap_or_default()));
+    let origin = number(2).zip(number(3));
+    if let Some(snap) = unsafe { inspect_tree(wanted, origin) } {
+        if let Ok(text) = serde_json::to_string(&snap) {
+            println!("{text}");
+        }
+    }
+}
+
+unsafe fn read_c_string(p: *const gchar) -> String {
+    if p.is_null() {
+        String::new()
+    } else {
+        CStr::from_ptr(p).to_string_lossy().into_owned()
+    }
+}
+
+unsafe fn inspect_tree(wanted: Option<(i32, String)>, origin: Option<(i32, i32)>) -> Option<UiTreeSnapshot> {
+    if atspi_init() != 0 {
+        // libatspi returns 0 on fresh init, 1 if already initialized, 2 on failure
+    }
+    atspi_set_timeout(250, 500);
+    let root = atspi_get_desktop(0);
+    if root.is_null() {
+        return None;
+    }
+    let start = Instant::now();
+    let app_count = atspi_accessible_get_child_count(root, null_mut()).max(0).min(60);
+    let mut active_app = String::new();
+    let mut active_window = String::new();
+    let mut active_win_node: *mut AtspiAccessible = null_mut();
+    let mut fallback_app = String::new();
+    let mut fallback_window = String::new();
+    let mut fallback_win_node: *mut AtspiAccessible = null_mut();
+
+    for i in 0..app_count {
+        if start.elapsed() > Duration::from_millis(800) {
+            break;
+        }
+        let app_node = atspi_accessible_get_child_at_index(root, i, null_mut());
+        if app_node.is_null() {
+            continue;
+        }
+        let app_name = read_c_string(atspi_accessible_get_name(app_node, null_mut()));
+        if norm(&app_name) == "skydive linux" || app_name.is_empty() {
+            continue;
+        }
+        if let Some((pid, _)) = &wanted {
+            if atspi_accessible_get_process_id(app_node, null_mut()) as i32 != *pid {
+                continue;
+            }
+        }
+        let win_count = atspi_accessible_get_child_count(app_node, null_mut())
+            .max(0)
+            .min(20);
+        for w in 0..win_count {
+            let win_node = atspi_accessible_get_child_at_index(app_node, w, null_mut());
+            if win_node.is_null() {
+                continue;
+            }
+            let states = atspi_accessible_get_state_set(win_node);
+            if states.is_null()
+                || atspi_state_set_contains(states, AtspiStateType_ATSPI_STATE_SHOWING) == 0
+            {
+                continue;
+            }
+            let title = read_c_string(atspi_accessible_get_name(win_node, null_mut()));
+            let is_wanted = wanted.as_ref().is_some_and(|(_, t)| !t.is_empty() && title == *t);
+            if is_wanted || atspi_state_set_contains(states, AtspiStateType_ATSPI_STATE_ACTIVE) != 0 {
+                active_app = app_name.clone();
+                active_window = title;
+                active_win_node = win_node;
+                break;
+            }
+            if fallback_win_node.is_null() && !title.is_empty() {
+                fallback_app = app_name.clone();
+                fallback_window = title;
+                fallback_win_node = win_node;
+            }
+        }
+        if !active_win_node.is_null() {
+            break;
+        }
+    }
+
+    let (target_app, target_window, start_node) = if !active_win_node.is_null() {
+        (active_app, active_window, active_win_node)
+    } else if !fallback_win_node.is_null() {
+        (fallback_app, fallback_window, fallback_win_node)
+    } else {
+        return None;
+    };
+
+    let mut elements = Vec::new();
+    let mut stack = vec![start_node];
+    let mut seen = 0usize;
+    while let Some(node) = stack.pop() {
+        seen += 1;
+        if seen > 1500 || elements.len() >= 120 || start.elapsed() > Duration::from_millis(1500) {
+            break;
+        }
+        if node.is_null() {
+            continue;
+        }
+        let states = atspi_accessible_get_state_set(node);
+        if states.is_null()
+            || atspi_state_set_contains(states, AtspiStateType_ATSPI_STATE_SHOWING) == 0
+        {
+            continue;
+        }
+        let role = atspi_accessible_get_role(node, null_mut());
+        let name = read_c_string(atspi_accessible_get_name(node, null_mut()));
+        let secret = role == AtspiRole_ATSPI_ROLE_PASSWORD_TEXT;
+        let interesting = secret || matches!(
+            role,
+            AtspiRole_ATSPI_ROLE_PUSH_BUTTON
+                | AtspiRole_ATSPI_ROLE_TOGGLE_BUTTON
+                | AtspiRole_ATSPI_ROLE_RADIO_BUTTON
+                | AtspiRole_ATSPI_ROLE_CHECK_BOX
+                | AtspiRole_ATSPI_ROLE_ENTRY
+                | AtspiRole_ATSPI_ROLE_TEXT
+                | AtspiRole_ATSPI_ROLE_LINK
+                | AtspiRole_ATSPI_ROLE_MENU_ITEM
+                | AtspiRole_ATSPI_ROLE_PAGE_TAB
+                | AtspiRole_ATSPI_ROLE_COMBO_BOX
+                | AtspiRole_ATSPI_ROLE_LIST_ITEM
+                | AtspiRole_ATSPI_ROLE_DOCUMENT_WEB
+        );
+        let focused = atspi_state_set_contains(states, AtspiStateType_ATSPI_STATE_FOCUSED) != 0;
+        if interesting && (secret || focused || !name.trim().is_empty()) {
+            let comp = atspi_accessible_get_component_iface(node);
+            if !comp.is_null() {
+                let kind = if origin.is_some() { ATSPI_COORD_TYPE_WINDOW } else { ATSPI_COORD_TYPE_SCREEN };
+                let rect_ptr = atspi_component_get_extents(comp, kind, null_mut());
+                if !rect_ptr.is_null() {
+                    let rect = *rect_ptr;
+                    if rect.width > 4 && rect.height > 4 && rect.width < 10000 && rect.height < 10000
+                    {
+                        let role_name =
+                            read_c_string(atspi_accessible_get_role_name(node, null_mut()));
+                        elements.push(UiElement {
+                            role: role_name,
+                            name: name.chars().take(80).collect(),
+                            x: rect.x + origin.map_or(0, |o| o.0),
+                            y: rect.y + origin.map_or(0, |o| o.1),
+                            w: rect.width,
+                            h: rect.height,
+                            secret,
+                            focused,
+                        });
+                    }
+                }
+            }
+        }
+        let count = atspi_accessible_get_child_count(node, null_mut());
+        if count > 0 && count < 200 && stack.len() + (count as usize) < 600 {
+            for i in (0..count).rev() {
+                let child = atspi_accessible_get_child_at_index(node, i, null_mut());
+                if !child.is_null() {
+                    stack.push(child);
+                }
+            }
+        }
+    }
+
+    Some(UiTreeSnapshot {
+        others: Vec::new(),
+        app: target_app,
+        window: target_window,
+        elements,
+    })
+}
+
+pub fn worker() {
+    let mut buf = String::new();
+    let _ = std::io::stdin().take(4096).read_to_string(&mut buf);
+    if let Ok(input) = serde_json::from_str::<Value>(&buf) {
+        if let Some(v) = unsafe { resolve(&input) } {
+            println!("{v}")
+        }
+    }
+}
+
+// libatspi returns owned references. They all expire with the bounded helper.
+// Rewalk the accessibility tree before every action and compare object identity.
+unsafe fn resolve(input: &Value) -> Option<Value> {
+    let app = input[0][0].as_str()?;
+    let name = input[0][1].as_str()?;
+    let text = input[0][2].as_str()?;
+    if norm(app) == "skydive linux" || name.is_empty() || app.is_empty() {
+        return None;
+    }
+    atspi_init();
+    atspi_set_timeout(400, 900);
+    let root = atspi_get_desktop(0);
+    if root.is_null() {
+        return None;
+    }
+    let start = Instant::now();
+    let mut todo = vec![(root, 0, String::new())];
+    let mut seen = 0;
+    let mut found = None;
+    while let Some((node, depth, mut title)) = todo.pop() {
+        seen += 1;
+        if seen > 1200 || start.elapsed().as_secs() > 5 {
+            return None;
+        }
+        if node.is_null() {
+            continue;
+        }
+        let label = read_c_string(atspi_accessible_get_name(node, null_mut()));
+        if depth == 1 && norm(&label) != norm(app) {
+            continue;
+        }
+        if depth == 2 {
+            title = label.clone()
+        }
+        if depth >= 2 {
+            let states = atspi_accessible_get_state_set(node);
+            if states.is_null()
+                || atspi_state_set_contains(states, AtspiStateType_ATSPI_STATE_SHOWING) == 0
+            {
+                continue;
+            }
+            if norm(&label) == norm(name)
+                && atspi_state_set_contains(states, AtspiStateType_ATSPI_STATE_ENABLED) != 0
+            {
+                let role = atspi_accessible_get_role(node, null_mut());
+                let mut idx = None;
+                if text.is_empty() && role == AtspiRole_ATSPI_ROLE_PUSH_BUTTON {
+                    let a = atspi_accessible_get_action_iface(node);
+                    if !a.is_null() {
+                        idx = (0..atspi_action_get_n_actions(a, null_mut())).find(|&i| {
+                            matches!(
+                                read_c_string(atspi_action_get_action_name(a, i, null_mut()))
+                                    .as_str(),
+                                "press" | "activate" | "click"
+                            )
+                        })
+                    }
+                } else if !text.is_empty()
+                    && [AtspiRole_ATSPI_ROLE_ENTRY, AtspiRole_ATSPI_ROLE_TEXT].contains(&role)
+                    && atspi_state_set_contains(states, AtspiStateType_ATSPI_STATE_EDITABLE) != 0
+                {
+                    let t = atspi_accessible_get_text_iface(node);
+                    if !t.is_null()
+                        && !atspi_accessible_get_editable_text_iface(node).is_null()
+                        && atspi_text_get_character_count(t, null_mut()) == 0
+                    {
+                        idx = Some(-1)
+                    }
+                }
+                if let Some(i) = idx {
+                    let path = read_c_string((*node).parent.path);
+                    if found.is_some() || path.is_empty() {
+                        return None;
+                    }
+                    found = Some((
+                        node,
+                        i,
+                        json!([
+                            atspi_accessible_get_process_id(node, null_mut()),
+                            title,
+                            label,
+                            path,
+                            i
+                        ]),
+                    ));
+                }
+            }
+        }
+        let count = atspi_accessible_get_child_count(node, null_mut());
+        if count > 1200 || todo.len() + count.max(0) as usize > 1200 {
+            return None;
+        }
+        for i in 0..count {
+            todo.push((
+                atspi_accessible_get_child_at_index(node, i, null_mut()),
+                depth + 1,
+                title.clone(),
+            ))
+        }
+    }
+    let (node, i, id) = found?;
+    if !input[1].is_null() {
+        if id != input[1] {
+            return None;
+        }
+        let ok = if i < 0 {
+            let s = CString::new(text).ok()?;
+            atspi_editable_text_insert_text(
+                atspi_accessible_get_editable_text_iface(node),
+                0,
+                s.as_ptr(),
+                text.len() as i32,
+                null_mut(),
+            )
+        } else {
+            atspi_action_do_action(atspi_accessible_get_action_iface(node), i, null_mut())
+        };
+        if ok == 0 {
+            return None;
+        }
+    }
+    Some(id)
+}

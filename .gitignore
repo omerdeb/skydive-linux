@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.wav
+*.bin
+*.deb
+.env*
+.runtime/
+build/
+dist/
+/target/

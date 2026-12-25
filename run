@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+root=$(dirname "$(readlink -f "$0")")
+export SKYDIVE_LINUX_RUNTIME="$root/.runtime"
+exec "$root/target/release/skydive-linux" "$@"

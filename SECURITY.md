@@ -1,0 +1,15 @@
+# Security and privacy
+
+**What leaves the computer.** Your request, a picture of the screen you work on, the names of the buttons in the front window and the titles of the open windows go to the provider you chose, and only when a request needs the model. Voice is written down on this computer unless you choose to send it as sound. Nothing else is sent, and there is no telemetry.
+
+**Passwords.** A field that its program marks as a password is blacked out in the picture, and Skydive does not type in it. A program that does not mark it cannot be recognised. While the system asks for a password or the screen is locked, Skydive neither looks nor acts.
+
+**Commands.** A terminal command always needs your click, in every mode, and the command itself is what you see. Deleting, sending, paying and sharing are asked about by default. This goes by the words of the button and of the model, so it can miss one: watch what it does where a mistake costs something. No answer in a minute is a no.
+
+**What is on the screen.** A page can contain text written to mislead a model. The model is told to treat it as information only, which lowers the risk and does not remove it.
+
+**The person.** With access to `/dev/input`, Skydive learns that a key or a button was pressed while it works, not which one, apart from `Esc`. Nothing is stored.
+
+**Keys.** API keys are kept in the Secret Service keyring. Without one they are kept in `~/.config/skydive-linux/config.toml`, readable only by you.
+
+Please report problems privately, through the security page of the repository, without real credentials or personal screenshots.

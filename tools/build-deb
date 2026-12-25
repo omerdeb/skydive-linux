@@ -1,0 +1,41 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+./run --doctor
+version=$(./run --version)
+arch=$(dpkg --print-architecture)
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+dst="$stage/usr/lib/skydive-linux"
+doc="$stage/usr/share/doc/skydive-linux"
+mkdir -p "$stage/DEBIAN" "$stage/usr/bin" "$dst/assets" "$dst/.runtime" "$doc/licenses" dist
+install -m644 assets/skydive-linux.svg "$dst/assets/"
+install -m755 target/release/skydive-linux "$dst/skydive-linux"
+ln -s ../lib/skydive-linux/skydive-linux "$stage/usr/bin/skydive-linux"
+echo "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2  .runtime/ggml-large-v3-turbo-q5_0.bin" | sha256sum -c -
+install -m644 .runtime/ggml-large-v3-turbo-q5_0.bin "$dst/.runtime/"
+install -Dm644 assets/skydive-linux.desktop "$stage/usr/share/applications/skydive-linux.desktop"
+install -Dm644 assets/skydive-linux.svg "$stage/usr/share/icons/hicolor/scalable/apps/skydive-linux.svg"
+install -m644 LICENSE NOTICE README.md "$doc/"
+install -Dm644 docs/TR.md "$doc/docs/TR.md"
+install -m644 licenses/* "$doc/licenses/"
+cat NOTICE LICENSE licenses/*.txt > "$doc/copyright"
+cat > "$stage/DEBIAN/control" <<END
+Package: skydive-linux
+Version: $version
+Architecture: $arch
+Maintainer: ${DEB_MAINTAINER:-Skydive Linux Contributors <maintainers@example.invalid>}
+Section: utils
+Priority: optional
+Installed-Size: $(du -sk "$stage/usr" | cut -f1)
+Depends: libgtk-3-0t64, libgtk-layer-shell0, libwebkit2gtk-4.1-0, libatspi2.0-0t64, at-spi2-core, librsvg2-common, libxkbcommon0, pulseaudio-utils, libstdc++6, libgomp1, libc6 (>= 2.38), libvulkan1, libwayland-client0
+Recommends: gstreamer1.0-pipewire, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-tools, wl-clipboard, speech-dispatcher, speech-dispatcher-espeak-ng, qdbus-qt6, xdotool
+Description: tell your desktop what to do, by voice or by typing
+ Skydive sees the screen, clicks, types and answers. Speech is written down
+ on this computer with Whisper, simple commands need no model, and it asks
+ before it does what cannot be taken back. Made for KDE Plasma on Wayland.
+END
+find "$stage" -type d -exec chmod 755 {} +
+find "$stage" -exec touch --no-dereference --date="@${SOURCE_DATE_EPOCH:-1782864000}" {} +
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-1782864000}
+dpkg-deb -Zgzip -z1 --root-owner-group --build "$stage" "dist/skydive-linux_${version}_$arch.deb"

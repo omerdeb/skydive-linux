@@ -1,0 +1,31 @@
+# Skydive Linux
+
+Linux masaüstünüze ne yapacağını söyleyin ya da yazın. Skydive ekranı görür, tıklar, yazar ve yanıtlar. Fareye dokunduğunuz an durur.
+
+Rust ile yazıldı. Wayland üzerinde KDE Plasma için yapıldı. [English](../README.md)
+
+![Çubuk](bar.png)
+
+## Neler yapar
+
+- **Tek kısayol.** `Ctrl+Alt+Space` tuşuna kısa basınca çubuk açılır. Basılı tutup konuşun, bırakınca gönderilir. Çalışırken aynı tuş durdurur.
+- **Basit işler anında.** Uygulama ve site açma, arama, medya tuşları, ses, pencere işleri ve hesaplama için model de anahtar da gerekmez.
+- **Gerisi seçtiğiniz modelle.** OpenRouter, OpenAI, Anthropic, Google, Ollama ya da uyumlu herhangi bir adres.
+- **Sesiniz bilgisayarda kalır.** Whisper large-v3-turbo ekran kartında çalışır. Konuşunca yüklenir, beş dakika boş kalınca bırakılır.
+- **Karar sizde.** Silmeden, göndermeden, ödemeden ve komut çalıştırmadan önce sorar. Fare, klavye ya da `Esc` durdurur.
+- **Üç çalışma biçimi.** Yap, nereye basacağımı göster ya da yalnız ne yapacağını söyle.
+- **MCP.** `skydive-linux --mcp` aynı yetenekleri diğer yapay zekâ araçlarına açar.
+
+## Kurulum
+
+Debian 13 ve üstünde, `./tools/build-deb` ile oluşan paketle:
+
+```sh
+sudo apt install ./dist/skydive-linux_0.4.0_amd64.deb
+```
+
+Menüden **Skydive Linux**'u açın. İlk açılışta Ayarlar gelir, sağlayıcınızın anahtarını yapıştırın. Anahtar sistem anahtarlığında saklanır.
+
+Fareye ve klavyeye dokunduğunuzu fark etmesi için kullanıcınızın `/dev/input` okuyabilmesi gerekir: `sudo usermod -aG input $USER`, sonra oturumu yenileyin. Bu izinle çalıştırdığınız her program da onları okuyabilir. İzin yoksa `Esc` ve kısayol yine durdurur.
+
+Kaynaktan derleme, gizlilik ve teşekkürler için [README](../README.md).

@@ -1,0 +1,375 @@
+use serde::{Deserialize, Serialize};
+use std::{fs, io::Write, os::unix::fs::OpenOptionsExt, path::PathBuf};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Provider {
+    OpenRouter,
+    OpenAI,
+    Anthropic,
+    Google,
+    Ollama,
+    Custom,
+}
+
+impl Provider {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::OpenRouter => "OpenRouter",
+            Self::OpenAI => "OpenAI",
+            Self::Anthropic => "Anthropic",
+            Self::Google => "Google",
+            Self::Ollama => "Ollama (Yerel)",
+            Self::Custom => "Özel API",
+        }
+    }
+
+    /// Its name in the keyring and in the Settings page.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::OpenRouter => "open_router",
+            Self::OpenAI => "open_ai",
+            Self::Anthropic => "anthropic",
+            Self::Google => "google",
+            Self::Ollama => "ollama",
+            Self::Custom => "custom",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::all().iter().copied().find(|p| p.id() == id)
+    }
+
+    pub fn env_key_name(self) -> Option<&'static str> {
+        match self {
+            Self::OpenRouter => Some("OPENROUTER_API_KEY"),
+            Self::OpenAI => Some("OPENAI_API_KEY"),
+            Self::Anthropic => Some("ANTHROPIC_API_KEY"),
+            Self::Google => Some("GEMINI_API_KEY"),
+            Self::Ollama => None,
+            Self::Custom => Some("SKYDIVE_API_KEY"),
+        }
+    }
+
+    pub fn from_str_loose(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "openrouter" => Some(Self::OpenRouter),
+            "openai" => Some(Self::OpenAI),
+            "anthropic" | "claude" => Some(Self::Anthropic),
+            "google" | "gemini" => Some(Self::Google),
+            "ollama" | "local" => Some(Self::Ollama),
+            "custom" => Some(Self::Custom),
+            _ => None,
+        }
+    }
+
+    pub fn all() -> &'static [Provider] {
+        &[
+            Self::OpenRouter,
+            Self::OpenAI,
+            Self::Anthropic,
+            Self::Google,
+            Self::Ollama,
+            Self::Custom,
+        ]
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentMode {
+    Act,
+    Guide,
+    DryRun,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SafetyMode {
+    AskRisky,
+    AskEveryStep,
+    Autonomous,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VoiceInputMode {
+    LocalWhisper,
+    DirectAudio,
+}
+
+pub struct ModelPreset {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub provider: Provider,
+    pub supports_audio: bool,
+}
+
+pub const DEFAULT_MODEL: &str = "openai/gpt-6-luna";
+
+pub const PRESET_MODELS: &[ModelPreset] = &[
+    ModelPreset {
+        id: "openai/gpt-6-luna",
+        label: "GPT-6 Luna · Hızlı",
+        provider: Provider::OpenRouter,
+        supports_audio: false,
+    },
+    ModelPreset {
+        id: "openai/gpt-6.2-sol",
+        label: "GPT-6.2 Sol · Güçlü",
+        provider: Provider::OpenRouter,
+        supports_audio: false,
+    },
+    ModelPreset {
+        id: "openai/gpt-6.3-astra",
+        label: "GPT-6.3 Astra · Ses + Görsel",
+        provider: Provider::OpenRouter,
+        supports_audio: true,
+    },
+    ModelPreset {
+        id: "anthropic/claude-haiku-5.5",
+        label: "Claude Haiku 5.5 · Hızlı",
+        provider: Provider::OpenRouter,
+        supports_audio: false,
+    },
+    ModelPreset {
+        id: "anthropic/claude-sonnet-5.5",
+        label: "Claude Sonnet 5.5 · Güçlü",
+        provider: Provider::OpenRouter,
+        supports_audio: false,
+    },
+    ModelPreset {
+        id: "google/gemini-3.8-flash",
+        label: "Gemini 3.8 Flash · Ses + Görsel",
+        provider: Provider::OpenRouter,
+        supports_audio: true,
+    },
+    ModelPreset {
+        id: "qwen/qwen3.8-omni-flash",
+        label: "Qwen 3.8 Omni Flash · Ses + Görsel",
+        provider: Provider::OpenRouter,
+        supports_audio: true,
+    },
+    ModelPreset {
+        id: "llama3.2-vision",
+        label: "Ollama Yerel · Görsel",
+        provider: Provider::Ollama,
+        supports_audio: false,
+    },
+];
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub provider: Provider,
+    pub model: String,
+    pub api_base: String,
+    pub api_key_override: Option<String>,
+    pub mode: AgentMode,
+    pub safety: SafetyMode,
+    pub voice_input: VoiceInputMode,
+    pub voice_reply: bool,
+    pub language: String,
+    pub max_steps: usize,
+    pub portal_restore_token: Option<String>,
+    /// "system", "light" or "dark".
+    pub theme: String,
+    pub show_marks: bool,
+    pub global_shortcut: String,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            provider: Provider::OpenRouter,
+            model: DEFAULT_MODEL.into(),
+            api_base: String::new(),
+            api_key_override: None,
+            mode: AgentMode::Act,
+            safety: SafetyMode::AskRisky,
+            voice_input: VoiceInputMode::LocalWhisper,
+            voice_reply: false,
+            language: "tr".into(),
+            max_steps: 25,
+            portal_restore_token: None,
+            theme: "system".into(),
+            show_marks: true,
+            global_shortcut: "CTRL+ALT+space".into(),
+        }
+    }
+}
+
+impl Config {
+    pub fn config_path() -> PathBuf {
+        if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
+            PathBuf::from(xdg).join("skydive-linux/config.toml")
+        } else {
+            let home = std::env::var_os("HOME").unwrap_or_else(|| ".".into());
+            PathBuf::from(home).join(".config/skydive-linux/config.toml")
+        }
+    }
+
+    pub fn load() -> Self {
+        let path = Self::config_path();
+        let mut cfg = fs::read_to_string(&path)
+            .ok()
+            .and_then(|raw| toml::from_str::<Config>(&raw).ok())
+            .unwrap_or_default();
+        cfg.apply_env_overrides();
+        if cfg.max_steps == 0 || cfg.max_steps > 100 {
+            cfg.max_steps = 25;
+        }
+        if cfg.model.trim().is_empty() {
+            cfg.model = DEFAULT_MODEL.into();
+        }
+        cfg
+    }
+
+    pub fn apply_env_overrides(&mut self) {
+        if let Ok(p) = std::env::var("SKYDIVE_PROVIDER") {
+            if let Some(prov) = Provider::from_str_loose(&p) {
+                self.provider = prov;
+            }
+        }
+        if let Ok(m) = std::env::var("SKYDIVE_MODEL") {
+            let m = m.trim();
+            if !m.is_empty() {
+                self.model = m.to_owned();
+            }
+        }
+        if let Ok(base) = std::env::var("SKYDIVE_API_BASE") {
+            let base = base.trim();
+            if !base.is_empty() {
+                self.api_base = base.to_owned();
+            }
+        }
+    }
+
+    pub fn save(&self) -> Result<(), String> {
+        let path = Self::config_path();
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("Yapılandırma klasörü açılamadı: {e}"))?;
+        }
+        let encoded = toml::to_string_pretty(self)
+            .map_err(|e| format!("Yapılandırma kodlanamadı: {e}"))?;
+        let tmp = path.with_extension("toml.tmp");
+        // It may hold a key: nobody else reads it, not even while it is being written.
+        let _ = fs::remove_file(&tmp);
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)
+            .and_then(|mut file| file.write_all(encoded.as_bytes()))
+            .map_err(|e| format!("Yapılandırma yazılamadı: {e}"))?;
+        fs::rename(&tmp, &path).map_err(|e| format!("Yapılandırma kaydedilemedi: {e}"))?;
+        Ok(())
+    }
+
+    pub fn resolve_api_key(&self) -> Option<String> {
+        if let Some(k) = &self.api_key_override {
+            let t = k.trim();
+            if !t.is_empty() {
+                return Some(t.to_owned());
+            }
+        }
+        if let Some(key) = crate::secrets::cached(self.provider.id()) {
+            return Some(key);
+        }
+        if let Some(env_name) = self.provider.env_key_name() {
+            if let Ok(v) = std::env::var(env_name) {
+                let t = v.trim();
+                if !t.is_empty() {
+                    return Some(t.to_owned());
+                }
+            }
+        }
+        None
+    }
+
+    pub fn effective_api_base(&self) -> String {
+        let custom = self.api_base.trim().trim_end_matches('/');
+        if !custom.is_empty() {
+            return custom.to_owned();
+        }
+        match self.provider {
+            Provider::OpenRouter => "https://openrouter.ai/api/v1".into(),
+            Provider::OpenAI => "https://api.openai.com/v1".into(),
+            Provider::Anthropic => "https://api.anthropic.com".into(),
+            Provider::Google => "https://generativelanguage.googleapis.com/v1beta/openai".into(),
+            Provider::Ollama => "http://127.0.0.1:11434/v1".into(),
+            Provider::Custom => "http://127.0.0.1:8000/v1".into(),
+        }
+    }
+
+    pub fn model_supports_audio(&self) -> bool {
+        let m = self.model.to_ascii_lowercase();
+        if PRESET_MODELS
+            .iter()
+            .any(|p| p.id.eq_ignore_ascii_case(&self.model) && p.supports_audio)
+        {
+            return true;
+        }
+        m.contains("omni")
+            || m.contains("gpt-audio")
+            || m.contains("gpt-6.3-astra")
+            || m.contains("gpt-astra-latest")
+            || m.contains("gemini-3")
+            || m.contains("gemini-4")
+            || m.contains("gemini-2.5")
+    }
+
+    pub fn short_model_name(&self) -> String {
+        if let Some(p) = PRESET_MODELS.iter().find(|p| p.id == self.model) {
+            return p.label.split(" · ").next().unwrap_or(p.label).to_owned();
+        }
+        self.model
+            .rsplit('/')
+            .next()
+            .unwrap_or(&self.model)
+            .to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_is_gpt6_luna_openrouter() {
+        let cfg = Config::default();
+        assert_eq!(cfg.provider, Provider::OpenRouter);
+        assert_eq!(cfg.model, "openai/gpt-6-luna");
+        assert_eq!(cfg.mode, AgentMode::Act);
+        assert_eq!(cfg.safety, SafetyMode::AskRisky);
+        assert_eq!(cfg.language, "tr");
+    }
+
+    #[test]
+    fn toml_round_trip() {
+        let mut cfg = Config::default();
+        cfg.model = "google/gemini-3.8-flash".into();
+        cfg.voice_input = VoiceInputMode::DirectAudio;
+        cfg.voice_reply = true;
+        cfg.portal_restore_token = Some("tok-123".into());
+        assert!(cfg.model_supports_audio());
+        let raw = toml::to_string_pretty(&cfg).unwrap();
+        let parsed: Config = toml::from_str(&raw).unwrap();
+        assert_eq!(parsed.model, "google/gemini-3.8-flash");
+        assert_eq!(parsed.voice_input, VoiceInputMode::DirectAudio);
+        assert_eq!(parsed.portal_restore_token.as_deref(), Some("tok-123"));
+        assert!(parsed.voice_reply);
+    }
+
+    #[test]
+    fn audio_capability_detection() {
+        let mut cfg = Config::default();
+        assert!(!cfg.model_supports_audio());
+        cfg.model = "openai/gpt-6.3-astra".into();
+        assert!(cfg.model_supports_audio());
+        cfg.model = "qwen/qwen3.8-omni-flash".into();
+        assert!(cfg.model_supports_audio());
+        cfg.model = "anthropic/claude-sonnet-5.5".into();
+        assert!(!cfg.model_supports_audio());
+    }
+}
