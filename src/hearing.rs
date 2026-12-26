@@ -69,7 +69,7 @@ pub fn said(text: &str) -> Option<Said> {
         return Some(if words.starts_with("dur") { Said::Stop } else { Said::No });
     }
     match words.as_str() {
-        "dur" | "durdur" | "dur dur" | "tamam dur" | "yeter" | "stop" | "stop it" | "halt" => Some(Said::Stop),
+        "dur" | "durun" | "durdur" | "durdurun" | "dur dur" | "tamam dur" | "yeter" | "stop" | "stop it" | "halt" => Some(Said::Stop),
         "evet" | "onayla" | "onayliyorum" | "evet onayla" | "evet onayliyorum" | "yes" | "confirm" | "yes confirm" => Some(Said::Yes),
         "hayir" | "iptal" | "iptal et" | "vazgec" | "vazgectim" | "onaylama" | "hayir iptal" | "no" | "cancel" => Some(Said::No),
         _ => None,
@@ -107,6 +107,7 @@ mod tests {
     #[test]
     fn only_a_whole_answer_is_one() {
         assert_eq!(said("Dur!"), Some(Said::Stop));
+        assert_eq!(said("Durun."), Some(Said::Stop));
         assert_eq!(said("Evet, onaylıyorum."), Some(Said::Yes));
         assert_eq!(said("İptal"), Some(Said::No));
         assert_eq!(said("İptao."), Some(Said::No));

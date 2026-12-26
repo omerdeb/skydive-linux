@@ -697,6 +697,7 @@ impl App {
                 patience,
                 longest,
                 is_called,
+                may_stop: ear == Ear::Order,
             }
         };
         voice::listen(heard, self.voice_out.clone(), self.voice_work.clone());
@@ -1021,6 +1022,7 @@ impl App {
             let mut m = self.model.borrow_mut();
             m.run = run;
             m.running = true;
+            m.paused = false;
             m.waiting = Waiting::Nothing;
             m.answer = None;
         }
@@ -1071,6 +1073,10 @@ impl App {
     }
 
     fn pill(self: &Rc<Self>, state: State, title: String, detail: String) {
+        // What it was about to do waits too.
+        if self.model.borrow().paused && matches!(state, State::Thinking | State::Acting) {
+            return;
+        }
         self.cancel("pill");
         self.model.borrow_mut().pill = Some((state, title, detail));
         self.draw();

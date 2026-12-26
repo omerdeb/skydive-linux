@@ -115,7 +115,7 @@ window.draw = s => {
   $('stop').ariaLabel = words[4];
   $('speak').ariaLabel = $('speak').title = words[s.listening ? 2 : 1];
   const asks = s.pill && s.state === 'asking', shows = s.pill && !asks && !s.bar;
-  if (s.pill || s.bar) document.body.dataset.state = s.bar ? (s.listening ? 'listening' : 'done') : s.state;
+  if (s.pill || s.bar || s.answer != null) document.body.dataset.state = s.pill && !s.bar ? s.state : s.listening ? 'listening' : 'done';
   if (s.bar) {
     $('speak').classList.toggle('on', s.listening);
     $('status').firstElementChild.textContent = s.status;
@@ -136,7 +136,7 @@ window.draw = s => {
     hint.classList.toggle('draft', s.state === 'listening');
     hint.classList.toggle('shown', !!more);
   } else hint.classList.remove('shown');
-  mark.classList.toggle('shown', s.pill || s.bar);
+  mark.classList.toggle('shown', s.pill || s.bar || s.answer != null);
   label.classList.toggle('shown', shows);
   bar.classList.toggle('shown', s.bar);
   ask.classList.toggle('shown', asks);

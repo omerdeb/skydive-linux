@@ -213,6 +213,15 @@ impl Out {
 /// Of 40 ms: the person has finished. What comes after a longer pause changes the request that already began.
 const QUIET_CHUNKS: usize = 19;
 
+/// A word as short as “dur” is heard as anything, unless it is waited for. Those that agree are left out: a noise must not become one.
+fn stopping_words(language: &str) -> &'static str {
+    match language {
+        "tr" => " Dur. Durdur. İptal.",
+        "en" => " Stop. Cancel.",
+        _ => "",
+    }
+}
+
 /// How the recognizer listens, as chosen in Settings.
 #[derive(Clone, Default)]
 pub struct Speech {
@@ -248,6 +257,8 @@ pub struct Ear {
     pub longest: Duration,
     /// The person was asked to speak: the model is made ready, and the words show as they come.
     pub is_called: bool,
+    /// It works meanwhile, and one word may have to stop it.
+    pub may_stop: bool,
 }
 
 pub struct VoiceChunk {
@@ -255,6 +266,7 @@ pub struct VoiceChunk {
     pub samples: Vec<i16>,
     pub final_chunk: bool,
     pub direct_audio_only: bool,
+    pub may_stop: bool,
     pub cancel: Arc<AtomicBool>,
 }
 
@@ -297,7 +309,10 @@ pub fn spawn_worker(out: Out, speech: Arc<RwLock<Speech>>) -> Sender<VoiceChunk>
                 if item.cancel.load(Ordering::Relaxed) {
                     continue;
                 }
-                let Speech { language, words, .. } = speech.read().map(|s| s.clone()).unwrap_or_default();
+                let Speech { language, mut words, .. } = speech.read().map(|s| s.clone()).unwrap_or_default();
+                if item.may_stop {
+                    words += stopping_words(&language);
+                }
                 if item.final_chunk && item.direct_audio_only {
                     let wav_bytes = encode_wav(&item.samples);
                     out.send(VoiceEvent::Done {
@@ -328,11 +343,11 @@ pub fn spawn_worker(out: Out, speech: Arc<RwLock<Speech>>) -> Sender<VoiceChunk>
 }
 
 pub fn listen(ear: Ear, out: Out, work: Sender<VoiceChunk>) {
-    let Ear { id, stop, cancel, direct_audio_only, patience, longest, is_called } = ear;
+    let Ear { id, stop, cancel, direct_audio_only, patience, longest, is_called, may_stop } = ear;
     std::thread::Builder::new()
         .name("mic-capture".into())
         .spawn(move || {
-            let wake = || { let _ = work.send(VoiceChunk { id, samples: Vec::new(), final_chunk: false, direct_audio_only, cancel: cancel.clone() }); };
+            let wake = || { let _ = work.send(VoiceChunk { id, samples: Vec::new(), final_chunk: false, direct_audio_only, may_stop, cancel: cancel.clone() }); };
             // The model is made ready while the person speaks.
             if is_called {
                 wake();
@@ -437,6 +452,7 @@ pub fn listen(ear: Ear, out: Out, work: Sender<VoiceChunk>) {
                             samples: audio.clone(),
                             final_chunk: false,
                             direct_audio_only: false,
+                            may_stop,
                             cancel: cancel.clone(),
                         });
                     }
@@ -472,6 +488,7 @@ pub fn listen(ear: Ear, out: Out, work: Sender<VoiceChunk>) {
                 samples: trimmed,
                 final_chunk: true,
                 direct_audio_only,
+                may_stop,
                 cancel,
             });
         })
