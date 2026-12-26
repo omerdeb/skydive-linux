@@ -11,7 +11,7 @@ glib = "0.18"
 gio = "0.18"
 gdk = "0.18"
 cairo-rs = "0.18"
-wayland-client = "0.31"
+wayland-client = { version = "0.31", features = ["system"] }
 wayland-protocols-plasma = { version = "0.3", features = ["client"] }
 wl-clipboard-rs = "0.9"
 xkbcommon-dl = "0.4"

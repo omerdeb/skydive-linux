@@ -1,7 +1,22 @@
 //! Windows over all others, through layer-shell. The library is opened by hand: without it the program still runs, on X11.
 use crate::desktop::kwin::Frame;
 use gtk::prelude::*;
-use std::sync::OnceLock;
+use std::{cell::RefCell, ffi::c_void, sync::OnceLock};
+use wayland_client::{
+    backend::{Backend, ObjectId},
+    globals::{registry_queue_init, GlobalListContents},
+    protocol::{
+        wl_compositor::WlCompositor,
+        wl_region::WlRegion,
+        wl_registry,
+        wl_surface::WlSurface,
+    },
+    Connection, Dispatch, EventQueue, Proxy, QueueHandle,
+};
+use wayland_protocols_plasma::blur::client::{
+    org_kde_kwin_blur::OrgKdeKwinBlur,
+    org_kde_kwin_blur_manager::OrgKdeKwinBlurManager,
+};
 
 type Window = *mut gtk::ffi::GtkWindow;
 
@@ -120,4 +135,213 @@ pub fn monitor_at(point: Option<(f64, f64)>) -> Option<gdk::Monitor> {
 pub fn frame_of(monitor: &gdk::Monitor) -> Frame {
     let g = monitor.geometry();
     Frame(g.x() as f64, g.y() as f64, g.width() as f64, g.height() as f64)
+}
+
+type GetWlDisplay = unsafe extern "C" fn(*mut gdk::ffi::GdkDisplay) -> *mut c_void;
+type GetWlSurface = unsafe extern "C" fn(*mut gdk::ffi::GdkWindow) -> *mut c_void;
+
+struct GdkWayland {
+    _library: libloading::os::unix::Library,
+    get_display: GetWlDisplay,
+    get_surface: GetWlSurface,
+}
+
+fn gdk_wayland() -> Option<&'static GdkWayland> {
+    static SYMS: OnceLock<Option<GdkWayland>> = OnceLock::new();
+    SYMS.get_or_init(|| unsafe {
+        let library = libloading::os::unix::Library::this();
+        let get_display = *library.get::<GetWlDisplay>(b"gdk_wayland_display_get_wl_display\0").ok()?;
+        let get_surface = *library.get::<GetWlSurface>(b"gdk_wayland_window_get_wl_surface\0").ok()?;
+        Some(GdkWayland { _library: library, get_display, get_surface })
+    })
+    .as_ref()
+}
+
+struct BlurState;
+
+impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for BlurState {
+    fn event(_: &mut Self, _: &wl_registry::WlRegistry, _: wl_registry::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+wayland_client::delegate_noop!(BlurState: ignore WlCompositor);
+wayland_client::delegate_noop!(BlurState: ignore WlRegion);
+wayland_client::delegate_noop!(BlurState: ignore OrgKdeKwinBlurManager);
+wayland_client::delegate_noop!(BlurState: ignore OrgKdeKwinBlur);
+
+/// KWin background blur attached to the foreign GDK Wayland surface.
+pub struct Blur {
+    conn: Connection,
+    q: QueueHandle<BlurState>,
+    _queue: EventQueue<BlurState>,
+    compositor: WlCompositor,
+    manager: OrgKdeKwinBlurManager,
+    active: RefCell<Option<(*mut c_void, OrgKdeKwinBlur)>>,
+}
+
+impl Blur {
+    pub fn new() -> Option<Self> {
+        let display = gdk::Display::default()?;
+        if !display.backend().is_wayland() {
+            return None;
+        }
+        let syms = gdk_wayland()?;
+        let raw_display = unsafe { (syms.get_display)(display.as_ptr()) };
+        if raw_display.is_null() {
+            return None;
+        }
+        let backend = unsafe { Backend::from_foreign_display(raw_display.cast()) };
+        let conn = Connection::from_backend(backend);
+        let (globals, queue) = registry_queue_init::<BlurState>(&conn).ok()?;
+        let q = queue.handle();
+        let compositor: WlCompositor = globals.bind(&q, 1..=6, ()).ok()?;
+        let manager: OrgKdeKwinBlurManager = globals.bind(&q, 1..=1, ()).ok()?;
+        Some(Self { conn, q, _queue: queue, compositor, manager, active: RefCell::new(None) })
+    }
+
+    pub fn set(&self, window: &gtk::Window, regions: &[(cairo::RectangleInt, i32)]) {
+        let Some(syms) = gdk_wayland() else { return };
+        let Some(gdk_window) = window.window() else {
+            self.clear();
+            return;
+        };
+        let ptr = unsafe { (syms.get_surface)(gdk_window.as_ptr()) };
+        if ptr.is_null() {
+            self.clear();
+            return;
+        }
+        let Ok(id) = (unsafe { ObjectId::from_ptr(WlSurface::interface(), ptr.cast()) }) else {
+            self.clear();
+            return;
+        };
+        let Ok(surface) = WlSurface::from_id(&self.conn, id) else {
+            self.clear();
+            return;
+        };
+
+        let mut active = self.active.borrow_mut();
+        // GTK3 creates a new wl_surface after hide()/show(): never unset a dead surface.
+        if let Some((prev_ptr, _)) = active.as_ref() {
+            if *prev_ptr != ptr {
+                if let Some((_, old)) = active.take() {
+                    old.release();
+                }
+            }
+        }
+        if regions.is_empty() {
+            if let Some((prev_ptr, old)) = active.take() {
+                if prev_ptr == ptr {
+                    self.manager.unset(&surface);
+                }
+                old.release();
+                let _ = self.conn.flush();
+            }
+            return;
+        }
+        let blur = match active.as_ref() {
+            Some((_, existing)) => existing.clone(),
+            None => {
+                let created = self.manager.create(&surface, &self.q, ());
+                *active = Some((ptr, created.clone()));
+                created
+            }
+        };
+        let wl_region = self.compositor.create_region(&self.q, ());
+        for (rect, radius) in regions {
+            for (rx, ry, rw, rh) in rounded_spans(rect.x(), rect.y(), rect.width(), rect.height(), *radius) {
+                wl_region.add(rx, ry, rw, rh);
+            }
+        }
+        blur.set_region(Some(&wl_region));
+        blur.commit();
+        wl_region.destroy();
+        let _ = self.conn.flush();
+    }
+
+    pub fn clear(&self) {
+        if let Some((_, old)) = self.active.borrow_mut().take() {
+            old.release();
+            let _ = self.conn.flush();
+        }
+    }
+}
+
+impl Drop for Blur {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
+/// Horizontal pixel strips strictly inside a rounded rectangle so blur never bleeds outside corners.
+pub(crate) fn rounded_spans(x: i32, y: i32, w: i32, h: i32, radius: i32) -> Vec<(i32, i32, i32, i32)> {
+    if w <= 0 || h <= 0 {
+        return Vec::new();
+    }
+    let r = radius.clamp(0, w.min(h) / 2);
+    if r == 0 {
+        return vec![(x, y, w, h)];
+    }
+    let mut spans = Vec::with_capacity((r as usize) * 2 + 1);
+    let rf = r as f64;
+    for dy in 0..r {
+        let d = rf - (dy as f64 + 0.5);
+        let inset = (rf - (rf * rf - d * d).max(0.0).sqrt()).ceil() as i32;
+        let span = w - 2 * inset;
+        if span > 0 {
+            spans.push((x + inset, y + dy, span, 1));
+        }
+    }
+    if h > 2 * r {
+        spans.push((x, y + r, w, h - 2 * r));
+    }
+    for dy in (0..r).rev() {
+        let d = rf - (dy as f64 + 0.5);
+        let inset = (rf - (rf * rf - d * d).max(0.0).sqrt()).ceil() as i32;
+        let span = w - 2 * inset;
+        if span > 0 {
+            spans.push((x + inset, y + h - 1 - dy, span, 1));
+        }
+    }
+    spans
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rounded_spans;
+
+    #[test]
+    fn rounded_spans_empty_and_square() {
+        assert!(rounded_spans(0, 0, 0, 10, 4).is_empty());
+        assert!(rounded_spans(0, 0, 10, -1, 4).is_empty());
+        assert_eq!(rounded_spans(5, 6, 40, 20, 0), vec![(5, 6, 40, 20)]);
+    }
+
+    #[test]
+    fn rounded_spans_stays_inside_corners() {
+        let (x, y, w, h, r) = (10, 20, 100, 44, 22);
+        let spans = rounded_spans(x, y, w, h, r);
+        assert_eq!(spans.len(), 44);
+        assert!(spans[0].2 < w && spans[0].0 > x);
+        assert_eq!(spans[0].2, spans[43].2);
+        for (sx, sy, sw, sh) in spans {
+            assert_eq!(sh, 1);
+            assert!(sx >= x && sx + sw <= x + w);
+            assert!(sy >= y && sy < y + h);
+            let cy = if sy < y + r {
+                (y + r) as f64 - (sy as f64 + 0.5)
+            } else {
+                (sy as f64 + 0.5) - (y + h - r) as f64
+            };
+            let cx_left = (x + r) as f64 - sx as f64;
+            assert!(cx_left * cx_left + cy * cy <= (r as f64) * (r as f64) + 1e-6);
+        }
+    }
+
+    #[test]
+    fn rounded_spans_clamps_large_radius_and_has_middle() {
+        let spans = rounded_spans(0, 0, 120, 50, 999);
+        assert_eq!(spans.len(), 50);
+        let with_mid = rounded_spans(0, 0, 120, 50, 10);
+        assert_eq!(with_mid.len(), 21);
+        assert_eq!(with_mid[10], (0, 10, 120, 30));
+    }
 }

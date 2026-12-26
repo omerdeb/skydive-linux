@@ -145,6 +145,7 @@ struct App {
     window: gtk::Window,
     view: WebView,
     overlay: Overlay,
+    blur: Option<shell::Blur>,
     settings: RefCell<Option<(gtk::Window, WebView)>>,
     model: RefCell<Model>,
     timers: RefCell<HashMap<&'static str, glib::SourceId>>,
@@ -156,6 +157,7 @@ struct App {
     lets_through: Cell<bool>,
     hidden: Cell<bool>,
     places: RefCell<Vec<cairo::RectangleInt>>,
+    glass: RefCell<Vec<(cairo::RectangleInt, i32)>>,
     commands: UnboundedSender<AgentCommand>,
     words: UnboundedSender<Word>,
     runs: Runs,
@@ -289,6 +291,7 @@ pub fn open(gtk_app: &gtk::Application, demo: bool) {
     let app = Rc::new(App {
         app: gtk_app.clone(),
         overlay: Overlay::new(),
+        blur: shell::Blur::new(),
         settings: RefCell::default(),
         timers: RefCell::default(),
         held: Cell::default(),
@@ -297,6 +300,7 @@ pub fn open(gtk_app: &gtk::Application, demo: bool) {
         lets_through: Cell::default(),
         hidden: Cell::default(),
         places: RefCell::default(),
+        glass: RefCell::default(),
         commands,
         words,
         runs,
@@ -418,6 +422,20 @@ impl App {
             }
         });
         let app = Rc::downgrade(self);
+        self.window.connect_map(move |_| {
+            if let Some(app) = app.upgrade() {
+                app.apply_region();
+            }
+        });
+        let app = Rc::downgrade(self);
+        self.window.connect_unmap(move |_| {
+            if let Some(app) = app.upgrade() {
+                if let Some(blur) = &app.blur {
+                    blur.clear();
+                }
+            }
+        });
+        let app = Rc::downgrade(self);
         self.view.connect_button_press_event(move |_, _| {
             if let Some(app) = app.upgrade() {
                 app.own_click.set(Some(Instant::now()));
@@ -456,6 +474,7 @@ impl App {
             let (state, title, detail) = m.pill.as_ref().map(|(s, t, d)| (s.name(), t.as_str(), d.as_str())).unwrap_or_default();
             json!({
                 "dark": match m.cfg.theme.as_str() { "light" => false, "dark" => true, _ => m.dark },
+                "blurred": self.blur.is_some(),
                 "turkish": !m.cfg.language.eq_ignore_ascii_case("en"),
                 "bar": m.bar, "status": m.status, "listening": m.listening,
                 "pill": m.pill.is_some(), "state": state, "title": title, "detail": detail,
@@ -479,6 +498,13 @@ impl App {
         // Nothing would mean everything.
         let region = if self.lets_through.get() { cairo::Region::create() } else { cairo::Region::create_rectangles(&self.places.borrow()) };
         self.window.input_shape_combine_region(Some(&region));
+        if let Some(blur) = &self.blur {
+            if self.hidden.get() {
+                blur.set(&self.window, &[]);
+            } else {
+                blur.set(&self.window, &self.glass.borrow());
+            }
+        }
         self.window.queue_draw();
     }
 
@@ -1324,8 +1350,17 @@ impl App {
             "ready" => self.draw(),
             "places" => {
                 let number = |v: &Value| v.as_f64().unwrap_or(0.0).round() as i32;
-                let places = message["places"].as_array().into_iter().flatten().map(|p| cairo::RectangleInt::new(number(&p[0]), number(&p[1]), number(&p[2]), number(&p[3])));
-                self.places.replace(places.collect());
+                let mut places = Vec::new();
+                let mut glass = Vec::new();
+                for p in message["places"].as_array().into_iter().flatten() {
+                    let rect = cairo::RectangleInt::new(number(&p[0]), number(&p[1]), number(&p[2]), number(&p[3]));
+                    places.push(rect);
+                    if p[5].as_bool().unwrap_or(false) {
+                        glass.push((rect, number(&p[4])));
+                    }
+                }
+                self.places.replace(places);
+                self.glass.replace(glass);
                 self.apply_region();
             }
             "submit" => self.submit(message["text"].as_str().unwrap_or("").to_owned(), By::Keys),
