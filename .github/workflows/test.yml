@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           apt-get update
-          apt-get install -y git curl cmake ninja-build build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libxkbcommon0 libgtk-layer-shell0 libwayland-dev libatspi2.0-dev libvulkan-dev glslc glslang-tools pulseaudio-utils desktop-file-utils at-spi2-core xvfb xauth dbus-daemon
+          apt-get install -y git curl cmake ninja-build build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libxkbcommon0 libgtk-layer-shell0 libwayland-dev libatspi2.0-dev libvulkan-dev glslc glslang-tools pulseaudio-utils desktop-file-utils at-spi2-core xvfb xauth dbus-daemon python3 procps
           ./tools/setup-voice
           cargo build --locked --release
           cargo test --locked --release
