@@ -43,7 +43,7 @@ label.row { flex-wrap: nowrap; }
 .note { margin: 9px 4px 0; user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; }
 .good { color: var(--good); } .bad { color: var(--bad); }
 .status { font-size: 13px; text-align: right; max-width: 260px; }
-button, select, input { font: inherit; color: var(--ink); outline: none; }
+button, select, input, textarea { font: inherit; color: var(--ink); outline: none; }
 .push { border: 0; min-height: 34px; padding: 0 16px; border-radius: 9px; background: var(--button); font-weight: 600; flex: none; }
 .push:hover, #shut:hover { background: var(--over); }
 #shut { border: 0; background: var(--button); }
@@ -52,10 +52,12 @@ button, select, input { font: inherit; color: var(--ink); outline: none; }
 .push.gpt { background: #000; color: #fff; display: inline-flex; align-items: center; gap: 9px; } .push.gpt:hover { background: #2a2a2a; }
 .push.gpt svg { fill: currentColor; stroke: none; }
 input[type=text], input[type=password], select { height: 34px; border-radius: 9px; border: 1.5px solid transparent; background: var(--button); padding: 0 11px; width: 250px; }
+textarea { width: 100%; min-height: 92px; resize: vertical; border-radius: 9px; border: 1.5px solid transparent; background: var(--button); padding: 9px 11px; line-height: 1.45; user-select: text; -webkit-user-select: text; }
 select { -webkit-appearance: none; appearance: none; padding-right: 30px; text-overflow: ellipsis; }
 .pick { position: relative; flex: none; } .pick svg { position: absolute; right: 10px; top: 10px; width: 14px; height: 14px; pointer-events: none; }
-input:focus-visible, select:focus-visible, button:focus-visible { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 1px; }
-input[type=text]:focus, input[type=password]:focus { border-color: var(--accent); outline: none; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 1px; }
+input[type=text]:focus, input[type=password]:focus, textarea:focus { border-color: var(--accent); outline: none; }
+.row.stack { flex-direction: column; align-items: stretch; gap: 10px; }
 .switch { -webkit-appearance: none; appearance: none; width: 46px; height: 26px; border-radius: 13px; background: rgb(127 127 127 / .38); position: relative; flex: none; transition: background .15s; }
 .switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 10px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: transform .15s; }
 .switch:checked { background: var(--accent); } .switch:checked::after { transform: translateX(20px); }
@@ -132,6 +134,7 @@ const choice = (type, value, items) => group(...items.map(([v, title, detail]) =
   el('label', {className: 'row'}, el('input', {type: 'radio', name: type, checked: v === value, onchange: () => say(type, v)}), el('div', {className: 'what'}, title, el('small', {}, detail)))));
 /** Sent when the person is done with it. */
 const field = (type, value, hint, name) => el('input', {type: 'text', value, placeholder: hint, ariaLabel: name, spellcheck: false, onchange: e => say(type, e.target.value)});
+const area = (type, value, hint, name) => el('textarea', {value, placeholder: hint, ariaLabel: name, rows: 4, maxLength: 4000, spellcheck: false, onchange: e => say(type, e.target.value)});
 const model = label => s.turkish ? label : label.replace('Hızlı', 'Fast').replace('En güçlü', 'Strongest').replace('Güçlü', 'Strong').replace('Ses + Görsel', 'Voice + Vision').replace('Yerel', 'Local').replace('Görsel', 'Vision').replace('Özel', 'Custom').replace('Dengeli', 'Balanced').replace('Başka program', 'Another program');
 
 const unsaved = () => s.unsaved || typed.key ? t('Henüz kaydedilmedi', 'Not saved yet') : '';
@@ -200,17 +203,28 @@ const PAGES = {
     ]),
   ],
   shortcut: () => [
-    about(t('Basınca çubuk açılır ve dinlemeye başlar. Konuşun, yazın ya da basılı tutup bırakınca gönderin. Yeniden basınca kapanır; çalışırken basınca durdurur ve yeni isteğinizi dinler.',
-      'Press it: the bar opens, already listening. Speak, type, or hold it and let go to send. Press again to close. While it works, press to stop it and ask for something else.')),
+    about(t('Basınca seçtiğiniz biçimde açılır. Basılı tutup konuşup bırakınca tek istek gönderilir. Yeniden basınca kapanır; çalışırken basınca durdurur.',
+      'Press it to open the way you choose below. Hold it to speak one request and let go to send. Press again to close, or to stop while it works.')),
     group(row(t('Kısayol', 'Shortcut'), '', el('span', {className: 'keys'}, ...caps(s.shortcut).map(k => el('kbd', {}, k))), recorder())),
     s.refused ? el('p', {className: 'note bad', role: 'status'}, s.refused) : null,
     s.shortcut.toUpperCase() === s.default_shortcut.toUpperCase() ? null : el('div', {className: 'foot'}, push(t('Varsayılana dön', 'Back to the default'), () => say('shortcut', s.default_shortcut))),
+    heading(t('Açılış biçimi', 'When called')),
+    choice('opens_typing', s.opens_typing ? 'typing' : 'listening', [
+      ['listening', t('Dinleyerek açıl', 'Open listening'), t('Kısayola basınca hemen dinler; yazmak için buluta tıklayabilirsiniz.', 'Starts listening right away; click the cloud to type.')],
+      ['typing', t('Yazarak açıl', 'Open typing'), t('Metin kutusunu açar; konuşmak için mikrofona basabilirsiniz.', 'Opens the text box; press the microphone to speak.')],
+    ]),
   ],
   actions: () => [
     choice('mode', s.mode, [
       ['act', t('Yap', 'Do it'), t('Sizin için tıklar, yazar ve uygulamaları kullanır.', 'Clicks, types and uses the apps for you.')],
       ['guide', t('Göster', 'Show me'), t('Hiçbir şeye dokunmaz, nereye basacağınızı ekranda gösterir.', 'Touches nothing; shows on the screen where to press.')],
       ['dry_run', t('Önizle', 'Preview'), t('Ne yapacağını söyler, yapmaz.', 'Says what it would do, and does not do it.')],
+    ]),
+    heading(t('İşlem hızı', 'Pace')),
+    choice('pace', s.pace, [
+      ['deliberate', t('Yavaş', 'Deliberate'), t('Adımlar arasında bekler, yaptığını rahatça izleyebilirsiniz.', 'Pauses between steps so you can follow along.')],
+      ['balanced', t('Dengeli', 'Balanced'), t('Kısa bir arayla ilerler.', 'Moves on after a brief pause.')],
+      ['fast', t('Hızlı', 'Fast'), t('Adımlar arasında beklemeden ilerler.', 'Moves through steps without pausing.')],
     ]),
     heading(t('Yazma', 'Typing')),
     choice('paste', s.paste ? 'paste' : 'type', [
@@ -219,6 +233,12 @@ const PAGES = {
     ]),
     heading(t('Sınır', 'Limit')),
     group(row(t('Bir istekte en çok adım', 'Most steps in one request'), '', limit())),
+    heading(t('Kalıcı talimatlar', 'Instructions')),
+    group(el('div', {className: 'row stack'},
+      el('div', {className: 'what'}, t('Her istekte dikkate alınacaklar', 'What to keep in mind each time'),
+        el('small', {}, t('Tercih ettiğiniz uygulamalar, yanıt biçimi veya kendi kurallarınız.', 'Apps you prefer, how you want answers written, or your own rules.'))),
+      area('instructions', s.instructions, t('Örn. Bağlantıları Firefox ile aç, kısa yanıt ver.', 'E.g. Open links in Firefox, keep replies short.'), t('Kalıcı talimatlar', 'Instructions')),
+    )),
   ],
   confirmations: () => {
     const asks = {
@@ -260,7 +280,7 @@ const PAGES = {
     heading(t('Bilgisayar', 'Computer')),
     group(
       row(t('Ekran ve girdi', 'Screen and input'), {kwin: 'KDE Plasma', x11: 'X11'}[s.way] ?? t('Masaüstü portalı', 'Desktop portal'), s.connected ? status(true, t('Bağlı', 'Connected')) : push(t('Bağlan', 'Connect'), () => say('connect'))),
-      row(t('Sizi fark etme', 'Noticing you'), t('Fareye ya da klavyeye dokununca durması için', 'So that it stops when you touch the mouse or the keyboard'),
+      row(t('Sizi fark etme', 'Noticing you'), t('Fareye ya da klavyeye dokununca duraklaması için', 'So that it pauses when you touch the mouse or the keyboard'),
         status(s.sees_person, s.sees_person ? t('Açık', 'On') : t('Yalnız Esc durdurur', 'Only Esc stops it'))),
     ),
     s.sees_person ? null : note(t('Açmak için kullanıcınızın /dev/input okuyabilmesi gerekir (input grubu).', 'To turn it on, your user must be able to read /dev/input (the input group).')),
@@ -350,9 +370,10 @@ window.draw = state => {
   if (was !== JSON.stringify(s)) paint();
 };
 window.notice = n => { notices[n.about] = n; if (s) paint(); };
-$('shut').addEventListener('click', () => say('close'));
+const closeWindow = () => { document.activeElement?.blur(); say('close'); };
+$('shut').addEventListener('click', closeWindow);
 for (const head of document.querySelectorAll('[data-drag]')) head.addEventListener('mousedown', e => e.button === 0 && !e.target.closest('button') && say('drag', null, {at: [e.screenX, e.screenY]}));
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !recording) say('close'); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !recording) closeWindow(); });
 say('ready');
 </script>
 </body>

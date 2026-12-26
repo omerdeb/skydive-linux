@@ -131,7 +131,12 @@ fn run() -> Result<(), String> {
         Some("--mcp") => mcp::run_stdio()?,
         Some("--mcp-bridge") => outside::bridge(&args.next().unwrap_or_default())?,
         Some("--demo") => launch_gui(true),
-        Some("--settings") => launch_gui(false),
+        Some("--settings") => {
+            if let Some(section) = args.next() {
+                env::set_var("SKYDIVE_SETTINGS_SECTION", section);
+            }
+            launch_gui(false);
+        }
         Some("--version") => println!("{}", env!("CARGO_PKG_VERSION")),
         Some("--doctor") => run_doctor()?,
         Some("--plan") => {

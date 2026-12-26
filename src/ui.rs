@@ -374,7 +374,8 @@ pub fn open(gtk_app: &gtk::Application, demo: bool) {
         let run = app.runs.next();
         app.begin(run);
         let screen = shell::monitor_at(None).map(|m| shell::frame_of(&m)).unwrap_or_default();
-        agent::spawn_demo(told_sender, run, screen);
+        let is_turkish = !app.model.borrow().cfg.language.eq_ignore_ascii_case("en");
+        agent::spawn_demo(told_sender, run, screen, is_turkish);
     } else {
         app.welcome();
     }
@@ -1146,6 +1147,7 @@ impl App {
                 self.speak(&text);
                 let ms = (60 * text.chars().count() as u64).clamp(6000, 60_000);
                 self.model.borrow_mut().answer = Some(text);
+                self.draw();
                 self.after("answer", ms, |app| {
                     app.model.borrow_mut().answer = None;
                     app.draw();
@@ -1440,7 +1442,8 @@ impl App {
     fn welcome(self: &Rc<Self>) {
         let provider = self.model.borrow().cfg.provider;
         if std::env::args().any(|a| a == "--settings") {
-            self.open_settings(None);
+            let section = std::env::var("SKYDIVE_SETTINGS_SECTION").ok().filter(|s| !s.is_empty());
+            self.open_settings(section.as_deref());
         }
         let app = Rc::downgrade(self);
         let (done, wait) = oneshot::channel();

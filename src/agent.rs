@@ -1051,20 +1051,29 @@ fn with_last_pictures(history: &[Message], keep: usize) -> Vec<Message> {
 }
 
 /// Shows what it looks like, without touching anything.
-pub fn spawn_demo(events: UnboundedSender<Told>, run: u64, screen: Frame) {
+pub fn spawn_demo(events: UnboundedSender<Told>, run: u64, screen: Frame, is_turkish: bool) {
     let _ = std::thread::Builder::new().name("skydive-demo".into()).spawn(move || {
+        let pick = |tr: &'static str, en: &'static str| if is_turkish { tr } else { en }.to_owned();
         let mark = |x: f64, y: f64, w: f64, h: f64| Mark {
             frame: Some(Frame(screen.0 + x, screen.1 + y, w, h)),
             pointer: Some((screen.0 + x + w / 2.0, screen.1 + y + h / 2.0)),
             picture: "click",
             label: None,
         };
+        let guide = |x: f64, y: f64, w: f64, h: f64| Mark {
+            frame: Some(Frame(screen.0 + x, screen.1 + y, w, h)),
+            pointer: None,
+            picture: "",
+            label: Some(pick("Buraya basın", "Click here")),
+        };
         let steps = [
-            (600, AgentEvent::Thinking),
-            (1400, AgentEvent::Doing { title: "Adres çubuğuna tıklanıyor".into(), dry: true }),
+            (500, AgentEvent::Doing { title: pick("Adres çubuğuna tıklanıyor", "Clicking the address bar"), dry: true }),
             (0, AgentEvent::Mark(Some(mark(screen.2 * 0.3, screen.3 * 0.4, 260.0, 40.0)))),
+            (1900, AgentEvent::Doing { title: pick("Nereye basılacağını gösteriyor", "Showing where to press"), dry: true }),
+            (0, AgentEvent::Mark(Some(guide(screen.2 * 0.38, screen.3 * 0.45, 220.0, 48.0)))),
+            (0, AgentEvent::Reply { text: pick("Yarın saat 10:00 için takvim açıldı.", "Opened the calendar for tomorrow at 10:00.") }),
             (2200, AgentEvent::Mark(None)),
-            (0, AgentEvent::NeedApproval { summary: "“Gönder” düğmesine basılsın mı?".into(), reason: "Önizleme: hiçbir şey yapılmaz.".into(), by_voice: ByVoice::No }),
+            (0, AgentEvent::NeedApproval { summary: pick("“Gönder” düğmesine basılsın mı?", "Send this message?"), reason: pick("Önizleme: hiçbir şey yapılmaz.", "Preview: nothing will be sent."), by_voice: ByVoice::No }),
         ];
         for (ms, event) in steps {
             std::thread::sleep(Duration::from_millis(ms));
