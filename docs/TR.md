@@ -8,6 +8,8 @@ Rust ile yazıldı. Wayland üzerinde KDE Plasma için yapıldı. [English](../R
 
 ![Bulut, bulanık cam durum etiketi ve imleç](bar.png)
 
+[Tanıtım videosu (16:9)](demo.mp4) · [Dikey video (9:16)](demo-vertical.mp4)
+
 ## Neler yapar
 
 - **Tek kısayol, süren konuşma.** `Ctrl+Alt+Space` tuşuna basınca dinleyerek (veya Ayarlar'dan seçtiyseniz yazarak) açılır ve siz kapatana kadar dinlemeyi sürdürür. Basılı tutup konuşup bırakınca tek istek gönderilir. Çalışırken yeni bir şey söylerseniz işi ona göre değiştirir; "dur", "iptal" ve "onayla" sesle söylenebilir. İsterseniz adıyla çağırmayı açabilirsiniz.

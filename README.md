@@ -8,6 +8,8 @@ Written in Rust. Made for KDE Plasma on Wayland. [Türkçe](docs/TR.md)
 
 ![The cloud, blurred glass status pill and pointer](docs/bar.png)
 
+[Watch demo (16:9)](docs/demo.mp4) · [Vertical demo (9:16)](docs/demo-vertical.mp4)
+
 ## What it does
 
 - **One shortcut, ongoing conversation.** Press `Ctrl+Alt+Space` to open listening (or typing, if you choose it in Settings) and keep talking until you close it. Hold the shortcut to speak one request and let go to send. Say something new while it works to redirect it, or say "stop", "cancel", or "confirm". You can also enable wake-word calling by name.
