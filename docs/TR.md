@@ -26,6 +26,10 @@ sudo apt install ./dist/skydive-linux_0.4.0_amd64.deb
 
 Menüden **Skydive Linux**'u açın. İlk açılışta Ayarlar gelir: **ChatGPT ile devam et** deyip anahtarsız, kendi planınızla kullanın ya da başka bir sağlayıcının anahtarını yapıştırın. İkisi de sistem anahtarlığında saklanır.
 
+Başka bir aboneliğiniz varsa satıcısının kendi programını kurup onda giriş yapın, sonra Ayarlar'da sağlayıcı olarak seçin: Claude (`claude auth login`), GitHub Copilot (`copilot login`), Kimi (`kimi login`), SuperGrok (`grok login`), Mistral (`vibe`), Qwen (`qwen`); GLM, MiniMax ve ötekiler için OpenCode (`opencode auth login`). Skydive o programı çalıştırır, ekranı, fareyi ve klavyeyi ona verir. Şimdiye dek Claude Code ve OpenCode ile denendi; ötekiler belgelerine göre yazıldı.
+
+Google AI Pro ve Ultra listede yok: Google bu planların başka uygulamalardan kullanılmasına izin vermiyor. Gemini, API anahtarıyla çalışır.
+
 Fareye ve klavyeye dokunduğunuzu fark etmesi için kullanıcınızın `/dev/input` okuyabilmesi gerekir: `sudo usermod -aG input $USER`, sonra oturumu yenileyin. Bu izinle çalıştırdığınız her program da onları okuyabilir. İzin yoksa `Esc` ve kısayol yine durdurur.
 
 Kaynaktan derleme, gizlilik ve teşekkürler için [README](../README.md).

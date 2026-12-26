@@ -34,6 +34,23 @@ sudo apt install ./dist/skydive-linux_0.4.0_amd64.deb
 
 Start **Skydive Linux** from the menu. The first time it opens Settings, where you either choose **Continue with ChatGPT** and use the plan you already pay for, without a key, or paste the key of another provider. Both are kept in the keyring of the system.
 
+### With a plan you already have
+
+| Plan | What to install | How to sign in |
+| --- | --- | --- |
+| ChatGPT Plus, Pro | nothing | the button in Settings |
+| Claude Pro, Max | [Claude Code](https://code.claude.com/docs) | `claude auth login` |
+| GitHub Copilot | [Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli) | `copilot login` |
+| Kimi | [Kimi Code](https://www.kimi.com/code) | `kimi login` |
+| SuperGrok | Grok CLI | `grok login` |
+| Mistral Le Chat | Mistral Vibe | `vibe` |
+| Qwen | Qwen Code | `qwen` |
+| GLM Coding Plan, MiniMax and others | [OpenCode](https://opencode.ai) | `opencode auth login` |
+
+Apart from ChatGPT, Skydive runs the program of who sells the plan, with your own sign-in, and gives it the screen, the mouse and the keyboard. Any other program that speaks the [Agent Client Protocol](https://agentclientprotocol.com) works too: choose **Another program** and write its command. Tried so far: Claude Code and OpenCode. The others are written from their documentation.
+
+Google AI Pro and Ultra are not in the list: Google does not allow their use from other apps. Gemini works with an API key. Whether your plan covers this kind of use is between you and who sells it, and their terms change.
+
 For Skydive to notice your mouse and keyboard, your user must be able to read `/dev/input` (`sudo usermod -aG input $USER`, then sign in again). Any program you run can then read them too. Without it, `Esc` and the shortcut still stop it.
 
 ## Build
@@ -54,6 +71,7 @@ cargo build --release
 | `src/agent.rs` | The loop: look, act, look again. Also what is asked first. |
 | `src/fast.rs` | What is certain enough to do without a model. |
 | `src/chatgpt.rs` | Sign in with ChatGPT, and the requests that go to the plan. |
+| `src/outside.rs` | Runs the program of a plan, and gives it the tools over MCP. |
 | `src/desktop/` | The hands and the eyes: KWin on Plasma, the desktop portals or X11 elsewhere. |
 | `src/access.rs` | The names and places of the buttons, through AT-SPI. |
 | `src/voice.rs` | The microphone and Whisper. |

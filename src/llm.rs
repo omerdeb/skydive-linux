@@ -143,6 +143,9 @@ impl LlmClient {
         if cfg.provider == Provider::ChatGpt {
             return crate::chatgpt::Plan::new(self.http.clone()).chat(cfg, messages, tools).await.inspect_err(|e| log_last_error(e));
         }
+        if cfg.provider.is_program() {
+            return Err("Bu sağlayıcı kendi programıyla çalışır.".into());
+        }
         if cfg.provider == Provider::Anthropic {
             return self.chat_anthropic(cfg, messages, tools).await;
         }

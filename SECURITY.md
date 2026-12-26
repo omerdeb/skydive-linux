@@ -14,4 +14,6 @@
 
 **ChatGPT.** Signing in happens in your browser, on the page of OpenAI: Skydive never sees your password. It gets a token that can use your plan and read your name and e-mail, not your conversations. The token is kept in the keyring and goes only to OpenAI. Sign out in Settings, or remove the app in the settings of ChatGPT.
 
+**Programs of other plans.** Claude Code, Copilot, Kimi and the others run as you installed them, with your own sign-in: Skydive does not read their passwords or tokens. What they want done on the desktop goes through Skydive, with the same questions and the same stop. Their own tools for files and the terminal are switched off in Claude Code and OpenCode. The others are refused whenever they ask to use one; what such a program does without asking cannot be stopped from here, so it runs in an empty folder. What they send and keep follows their own terms.
+
 Please report problems privately, through the security page of the repository, without real credentials or personal screenshots.

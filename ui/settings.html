@@ -108,7 +108,11 @@ const toggle = (type, on, name) => el('input', {type: 'checkbox', className: 'sw
 const status = (good, text) => el('span', {className: `status ${good ? 'good' : 'bad'}`}, text);
 const notice = about => notices[about] ? el('p', {className: `note ${notices[about].good ? '' : 'bad'}`, role: 'status'}, notices[about].text) : null;
 const list = (type, value, items, name) => {
-  const e = el('select', {ariaLabel: name, onchange: e => say(type, e.target.value)}, ...items.map(([v, l]) => el('option', {value: v}, l)));
+  const e = el('select', {ariaLabel: name, onchange: e => say(type, e.target.value)});
+  for (const [v, l, group] of items) {
+    if (group && e.lastChild?.label !== group) e.append(el('optgroup', {label: group}));
+    (group ? e.lastChild : e).append(el('option', {value: v}, l));
+  }
   e.value = value;
   return el('span', {className: 'pick'}, e, icon(DOWN));
 };
@@ -116,7 +120,7 @@ const choice = (type, value, items) => group(...items.map(([v, title, detail]) =
   el('label', {className: 'row'}, el('input', {type: 'radio', name: type, checked: v === value, onchange: () => say(type, v)}), el('div', {className: 'what'}, title, el('small', {}, detail)))));
 /** Sent when the person is done with it. */
 const field = (type, value, hint, name) => el('input', {type: 'text', value, placeholder: hint, ariaLabel: name, spellcheck: false, onchange: e => say(type, e.target.value)});
-const model = label => s.turkish ? label : label.replace('Hızlı', 'Fast').replace('En güçlü', 'Strongest').replace('Güçlü', 'Strong').replace('Ses + Görsel', 'Voice + Vision').replace('Yerel', 'Local').replace('Görsel', 'Vision').replace('Özel', 'Custom').replace('planınız', 'your plan');
+const model = label => s.turkish ? label : label.replace('Hızlı', 'Fast').replace('En güçlü', 'Strongest').replace('Güçlü', 'Strong').replace('Ses + Görsel', 'Voice + Vision').replace('Yerel', 'Local').replace('Görsel', 'Vision').replace('Özel', 'Custom').replace('Dengeli', 'Balanced').replace('Başka program', 'Another program');
 
 const PAGES = {
   provider() {
@@ -125,7 +129,7 @@ const PAGES = {
     const chosen = s.providers.find(p => p.id === s.provider);
     const key = el('input', {type: 'password', value: typed.key ?? '', autocomplete: 'off', ariaLabel: t('API anahtarı', 'API key'),
       placeholder: s.has_key ? t('Kayıtlı', 'Saved') : t('Anahtarı yapıştırın', 'Paste the key'), oninput: e => { typed.key = e.target.value; }, onkeydown: e => e.key === 'Enter' && save()});
-    const plan = s.provider === 'chatgpt';
+    const plan = s.provider === 'chatgpt', p = s.program;
     const enter = push(t('ChatGPT ile devam et', 'Continue with ChatGPT'), () => say('sign_in', false), 'gpt');
     const logo = icon(CHATGPT);
     logo.setAttribute('viewBox', '100 100 411 411');
@@ -138,11 +142,14 @@ const PAGES = {
     return [
       about(t('İsteklerinizi anlayan yapay zekâ. Uygulama açmak gibi basit komutlar onsuz da çalışır.', 'The AI that understands what you ask. Simple commands such as opening an app work without it.')),
       group(
-        row(t('Sağlayıcı', 'Provider'), '', list('provider', s.provider, s.providers.map(p => [p.id, model(p.label)]), t('Sağlayıcı', 'Provider'))),
+        row(t('Sağlayıcı', 'Provider'), '', list('provider', s.provider, s.providers.map(p => [p.id, model(p.label), p.isPlan ? t('Abonelikler', 'Subscriptions') : t('API anahtarı ve yerel', 'API key and local')]), t('Sağlayıcı', 'Provider'))),
         account,
-        presets.length ? row('Model', '', list('model', known ? s.model : '', [...presets.map(p => [p.id, model(p.label)]), ...(known ? [] : [['', t('Başka', 'Other')]])], 'Model')) : null,
+        s.provider === 'other_agent' ? row(t('Komut', 'Command'), t('Agent Client Protocol konuşan bir program', 'A program that speaks the Agent Client Protocol'), field('agent_command', p.command, 'program acp', t('Komut', 'Command'))) : null,
+        p?.name ? row(t('Program', 'Program'), p.is_there ? '' : t('Kurup giriş yapın, sonra yeniden açın', 'Install it and sign in, then open this again'), status(p.is_there, p.is_there ? t(`${p.name} kurulu`, `${p.name} is installed`) : t(`${p.name} kurulu değil`, `${p.name} is not installed`))) : null,
+        p?.sign_in ? row(t('Giriş', 'Sign in'), t('Programın kendisinde, terminalde', 'In the program itself, in a terminal'), el('code', {}, p.sign_in)) : null,
+        presets.length ? row('Model', '', list('model', known || p && !s.model ? s.model : '?', [...(p ? [['', t('Programın seçtiği', 'What the program chooses')]] : []), ...presets.map(p => [p.id, model(p.label)]), ...(known || p && !s.model ? [] : [['?', t('Başka', 'Other')]])], 'Model')) : null,
         row(t('Model adı', 'Model name'), t('Listede yoksa buraya yazın', 'Type it here when it is not in the list'), field('model', s.model, 'model', t('Model adı', 'Model name'))),
-        plan ? null : row(t('Adres', 'Address'), t('Boşsa sağlayıcının kendi adresi', 'Empty means the provider’s own'), field('api_base', s.api_base, s.default_base, t('Adres', 'Address'))),
+        plan || p ? null : row(t('Adres', 'Address'), t('Boşsa sağlayıcının kendi adresi', 'Empty means the provider’s own'), field('api_base', s.api_base, s.default_base, t('Adres', 'Address'))),
         chosen?.needsKey ? row(t('API anahtarı', 'API key'), '', key) : null,
       ),
       plan && !s.plan.in ? null : el('div', {className: 'row', style: 'padding:12px 0 0;justify-content:flex-end'}, push(chosen?.needsKey ? t('Kaydet ve dene', 'Save and try') : t('Dene', 'Try'), save, 'main')),
@@ -211,7 +218,7 @@ const PAGES = {
     ),
     notice('autostart'), notice('save'),
     heading('MCP'),
-    group(row(t('Diğer yapay zekâ araçları', 'Other AI tools'), t('Bu komutu MCP sunucusu olarak ekleyin', 'Add this command as an MCP server')), el('div', {className: 'row'}, el('code', {}, `"${s.program}" --mcp`))),
+    group(row(t('Diğer yapay zekâ araçları', 'Other AI tools'), t('Bu komutu MCP sunucusu olarak ekleyin', 'Add this command as an MCP server')), el('div', {className: 'row'}, el('code', {}, `"${s.myself}" --mcp`))),
     heading(t('Hakkında', 'About')),
     group(row('Skydive Linux', s.version, push(t('Çık', 'Quit'), () => say('quit'), 'danger'))),
   ],

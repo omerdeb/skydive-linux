@@ -9,6 +9,7 @@ use crate::{
         shortcuts::{ShortcutEvent, Shortcuts},
         DesktopController,
     },
+    outside,
     overlay::Overlay,
     person::{self, Deed, Watch},
     secrets,
@@ -1002,8 +1003,11 @@ impl App {
             .map(|p| json!({"id": p.id, "label": p.label, "provider": p.provider.id()}))
             .collect();
         presets.extend(of_plan.iter().map(|(id, label)| json!({"id": id, "label": label, "provider": chatgpt::SLOT})));
+        let of_program = outside::models(c.provider);
+        presets.extend(of_program.iter().map(|(id, label)| json!({"id": id, "label": label, "provider": c.provider.id()})));
         let (signed_in, email) = chatgpt::who();
-        let providers: Vec<_> = Provider::all().iter().map(|p| json!({"id": p.id(), "label": p.label(), "needsKey": p.env_key_name().is_some()})).collect();
+        let program = outside::program(c);
+        let providers: Vec<_> = Provider::all().iter().map(|p| json!({"id": p.id(), "label": p.label(), "needsKey": p.env_key_name().is_some(), "isPlan": p.is_plan()})).collect();
         let state = json!({
             "dark": match c.theme.as_str() { "light" => false, "dark" => true, _ => m.dark },
             "turkish": !c.language.eq_ignore_ascii_case("en"),
@@ -1011,6 +1015,7 @@ impl App {
             "provider": c.provider.id(), "model": c.wire_model(), "api_base": c.api_base, "default_base": Config { api_base: String::new(), ..c.clone() }.effective_api_base(),
             "has_key": c.resolve_api_key().is_some(),
             "plan": {"in": signed_in, "email": email, "waits": self.signing.borrow().is_some()},
+            "program": program.map(|p| json!({"name": p.run.first(), "sign_in": p.sign_in, "is_there": outside::is_installed(c), "command": c.agent_command})),
             "mode": c.mode, "safety": c.safety, "voice_input": c.voice_input, "hears": c.model_supports_audio(),
             "voice_reply": c.voice_reply, "language": c.language, "max_steps": c.max_steps,
             "shortcut": c.global_shortcut, "refused": *self.refused_shortcut.borrow(),
@@ -1018,7 +1023,7 @@ impl App {
             "way": self.desktop.name(), "connected": self.desktop.is_connected(), "sees_person": person::is_seen(),
             "has_voice": voice::path().is_file(), "has_microphone": glib::find_program_in_path("parec").is_some(),
             "autostart": autostart().is_some_and(|f| f.exists()), "version": env!("CARGO_PKG_VERSION"),
-            "program": std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default(),
+            "myself": std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default(),
         });
         run_script(view, "draw", &state);
     }
@@ -1093,6 +1098,7 @@ impl App {
                 }
                 "model" => c.model = text.clone(),
                 "api_base" => c.api_base = text.clone(),
+                "agent_command" => c.agent_command = text.clone(),
                 "mode" => c.mode = serde_json::from_value(from_json(&message["value"])).unwrap_or(AgentMode::Act),
                 "safety" => c.safety = serde_json::from_value(from_json(&message["value"])).unwrap_or(SafetyMode::AskRisky),
                 "voice_input" => c.voice_input = serde_json::from_value(from_json(&message["value"])).unwrap_or(VoiceInputMode::LocalWhisper),
@@ -1229,6 +1235,9 @@ impl App {
         let trying = self.say("Deneniyor…", "Trying…");
         self.notice("key", true, &trying);
         let ask = async move {
+            if cfg.provider.is_program() {
+                return outside::try_it(&cfg).await.map(|_| cfg.short_model_name());
+            }
             secrets::load(cfg.provider.id()).await;
             let message = crate::llm::Message::user_text("Reply with the single word: ok");
             crate::llm::LlmClient::new().chat(&cfg, &[message], &[]).await.map(|_| cfg.short_model_name())
@@ -1237,6 +1246,7 @@ impl App {
             Ok(model) => {
                 let text = app.say("çalışıyor. Hazırsınız.", "works. You are ready.");
                 app.notice("key", true, &format!("{model} {text}"));
+                app.draw_settings();
             }
             Err(e) => app.notice("key", false, &e),
         });

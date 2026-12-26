@@ -12,6 +12,7 @@ mod fast;
 mod llm;
 mod media;
 mod mcp;
+mod outside;
 mod overlay;
 mod person;
 mod redact;
@@ -125,6 +126,7 @@ fn run() -> Result<(), String> {
         Some("--access-worker") => access::worker(),
         Some("--inspect-ui") => access::inspect_worker(&args.collect::<Vec<_>>()),
         Some("--mcp") => mcp::run_stdio()?,
+        Some("--mcp-bridge") => outside::bridge(&args.next().unwrap_or_default())?,
         Some("--demo") => launch_gui(true),
         Some("--settings") => launch_gui(false),
         Some("--version") => println!("{}", env!("CARGO_PKG_VERSION")),

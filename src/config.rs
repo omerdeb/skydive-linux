@@ -7,6 +7,15 @@ pub enum Provider {
     /// The plan of the person, without a key.
     #[serde(rename = "chatgpt")]
     ChatGpt,
+    // Plans used through their own program (`outside.rs`).
+    ClaudeCode,
+    Copilot,
+    Kimi,
+    Grok,
+    Qwen,
+    Mistral,
+    OpenCode,
+    OtherAgent,
     OpenRouter,
     OpenAI,
     Anthropic,
@@ -18,7 +27,15 @@ pub enum Provider {
 impl Provider {
     pub fn label(self) -> &'static str {
         match self {
-            Self::ChatGpt => "ChatGPT (planınız)",
+            Self::ChatGpt => "ChatGPT (Plus, Pro)",
+            Self::ClaudeCode => "Claude (Pro, Max)",
+            Self::Copilot => "GitHub Copilot",
+            Self::Kimi => "Kimi",
+            Self::Grok => "Grok (SuperGrok)",
+            Self::Qwen => "Qwen",
+            Self::Mistral => "Mistral (Le Chat)",
+            Self::OpenCode => "OpenCode (GLM, MiniMax…)",
+            Self::OtherAgent => "Başka program (ACP)",
             Self::OpenRouter => "OpenRouter",
             Self::OpenAI => "OpenAI",
             Self::Anthropic => "Anthropic",
@@ -32,6 +49,14 @@ impl Provider {
     pub fn id(self) -> &'static str {
         match self {
             Self::ChatGpt => crate::chatgpt::SLOT,
+            Self::ClaudeCode => "claude_code",
+            Self::Copilot => "copilot",
+            Self::Kimi => "kimi",
+            Self::Grok => "grok",
+            Self::Qwen => "qwen",
+            Self::Mistral => "mistral",
+            Self::OpenCode => "open_code",
+            Self::OtherAgent => "other_agent",
             Self::OpenRouter => "open_router",
             Self::OpenAI => "open_ai",
             Self::Anthropic => "anthropic",
@@ -51,9 +76,20 @@ impl Provider {
             Self::OpenAI => Some("OPENAI_API_KEY"),
             Self::Anthropic => Some("ANTHROPIC_API_KEY"),
             Self::Google => Some("GEMINI_API_KEY"),
-            Self::ChatGpt | Self::Ollama => None,
             Self::Custom => Some("SKYDIVE_API_KEY"),
+            _ => None,
         }
+    }
+
+    /// Paid by the month, not by a key.
+    pub fn is_plan(self) -> bool {
+        self == Self::ChatGpt || self.is_program()
+    }
+
+    /// Used through a program of its own.
+    pub fn is_program(self) -> bool {
+        use Provider::*;
+        matches!(self, ClaudeCode | Copilot | Kimi | Grok | Qwen | Mistral | OpenCode | OtherAgent)
     }
 
     pub fn from_str_loose(s: &str) -> Option<Self> {
@@ -65,13 +101,21 @@ impl Provider {
             "google" | "gemini" => Some(Self::Google),
             "ollama" | "local" => Some(Self::Ollama),
             "custom" => Some(Self::Custom),
-            _ => None,
+            other => Self::from_id(other),
         }
     }
 
     pub fn all() -> &'static [Provider] {
         &[
             Self::ChatGpt,
+            Self::ClaudeCode,
+            Self::Copilot,
+            Self::Kimi,
+            Self::Grok,
+            Self::Qwen,
+            Self::Mistral,
+            Self::OpenCode,
+            Self::OtherAgent,
             Self::OpenRouter,
             Self::OpenAI,
             Self::Anthropic,
@@ -129,6 +173,9 @@ pub const PRESET_MODELS: &[ModelPreset] = &[
     // Until the account says which ones it has.
     preset("gpt-6-luna", "GPT-6 Luna · Hızlı", Provider::ChatGpt, false),
     preset("gpt-6.2-sol", "GPT-6.2 Sol · Güçlü", Provider::ChatGpt, false),
+    preset("sonnet", "Claude Sonnet · Dengeli", Provider::ClaudeCode, false),
+    preset("haiku", "Claude Haiku · Hızlı", Provider::ClaudeCode, false),
+    preset("opus", "Claude Opus · En güçlü", Provider::ClaudeCode, false),
     preset("gpt-6-luna", "GPT-6 Luna · Hızlı", Provider::OpenAI, false),
     preset("gpt-6.2-sol", "GPT-6.2 Sol · Güçlü", Provider::OpenAI, false),
     preset("claude-haiku-5-5", "Claude Haiku 5.5 · Hızlı", Provider::Anthropic, false),
@@ -144,6 +191,8 @@ pub struct Config {
     pub provider: Provider,
     pub model: String,
     pub api_base: String,
+    /// How "another program" is started.
+    pub agent_command: String,
     pub api_key_override: Option<String>,
     pub mode: AgentMode,
     pub safety: SafetyMode,
@@ -164,6 +213,7 @@ impl Default for Config {
             provider: Provider::OpenRouter,
             model: DEFAULT_MODEL.into(),
             api_base: String::new(),
+            agent_command: String::new(),
             api_key_override: None,
             mode: AgentMode::Act,
             safety: SafetyMode::AskRisky,
@@ -199,7 +249,8 @@ impl Config {
         if cfg.max_steps == 0 || cfg.max_steps > 100 {
             cfg.max_steps = 25;
         }
-        if cfg.model.trim().is_empty() {
+        // Left empty, a program takes its own.
+        if cfg.model.trim().is_empty() && !cfg.provider.is_program() {
             cfg.model = DEFAULT_MODEL.into();
         }
         cfg
@@ -247,7 +298,7 @@ impl Config {
     }
 
     pub fn resolve_api_key(&self) -> Option<String> {
-        if self.provider == Provider::ChatGpt {
+        if self.provider.is_plan() {
             return None;
         }
         if let Some(k) = &self.api_key_override {
@@ -294,6 +345,7 @@ impl Config {
             Provider::Google => "https://generativelanguage.googleapis.com/v1beta/openai".into(),
             Provider::Ollama => "http://127.0.0.1:11434/v1".into(),
             Provider::Custom => "http://127.0.0.1:8000/v1".into(),
+            _ => String::new(),
         }
     }
 
@@ -302,12 +354,13 @@ impl Config {
         match self.provider {
             Provider::ChatGpt => crate::chatgpt::who().0,
             Provider::Ollama | Provider::Custom => true,
+            p if p.is_program() => crate::outside::is_installed(self),
             _ => self.resolve_api_key().is_some(),
         }
     }
 
     pub fn model_supports_audio(&self) -> bool {
-        if self.provider == Provider::ChatGpt {
+        if self.provider.is_plan() {
             return false;
         }
         let m = self.model.to_ascii_lowercase();
@@ -329,6 +382,9 @@ impl Config {
     pub fn short_model_name(&self) -> String {
         if let Some(p) = PRESET_MODELS.iter().find(|p| p.id == self.model) {
             return p.label.split(" · ").next().unwrap_or(p.label).to_owned();
+        }
+        if self.model.is_empty() {
+            return self.provider.label().split(" (").next().unwrap_or("").to_owned();
         }
         self.model
             .rsplit('/')
@@ -359,8 +415,14 @@ mod tests {
         assert_eq!(named(Provider::OpenAI, "openai/gpt-6-luna"), "gpt-6-luna");
         assert_eq!(named(Provider::Anthropic, "anthropic/claude-haiku-5.5"), "claude-haiku-5-5");
         assert_eq!(named(Provider::Custom, "a/b.c"), "a/b.c");
-        for provider in Provider::all().iter().filter(|p| **p != Provider::Custom) {
+        for provider in Provider::all().iter().filter(|p| **p != Provider::Custom && (!p.is_program() || **p == Provider::ClaudeCode)) {
             assert!(PRESET_MODELS.iter().any(|m| m.provider == *provider), "{provider:?}");
+        }
+        for provider in Provider::all() {
+            assert_eq!(Provider::from_id(provider.id()), Some(*provider));
+            let cfg = Config { provider: *provider, ..Config::default() };
+            assert_eq!(crate::outside::program(&cfg).is_some(), provider.is_program(), "{provider:?}");
+            assert_eq!(toml::from_str::<Config>(&toml::to_string(&cfg).unwrap()).unwrap().provider, *provider);
         }
     }
 
