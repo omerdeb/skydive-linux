@@ -1067,13 +1067,14 @@ pub fn spawn_demo(events: UnboundedSender<Told>, run: u64, screen: Frame, is_tur
             label: Some(pick("Buraya basın", "Click here")),
         };
         let steps = [
-            (500, AgentEvent::Doing { title: pick("Adres çubuğuna tıklanıyor", "Clicking the address bar"), dry: true }),
+            (500, AgentEvent::Doing { title: pick("Adres çubuğuna tıklanıyor", "Clicking the address bar"), dry: false }),
             (0, AgentEvent::Mark(Some(mark(screen.2 * 0.3, screen.3 * 0.4, 260.0, 40.0)))),
-            (1900, AgentEvent::Doing { title: pick("Nereye basılacağını gösteriyor", "Showing where to press"), dry: true }),
-            (0, AgentEvent::Mark(Some(guide(screen.2 * 0.38, screen.3 * 0.45, 220.0, 48.0)))),
-            (0, AgentEvent::Reply { text: pick("Yarın saat 10:00 için takvim açıldı.", "Opened the calendar for tomorrow at 10:00.") }),
-            (2200, AgentEvent::Mark(None)),
+            (1900, AgentEvent::Doing { title: pick("Nereye basılacağını gösteriyor", "Showing where to press"), dry: false }),
+            (0, AgentEvent::Mark(Some(guide(screen.2 * 0.422, screen.3 * 0.565, 96.0, 46.0)))),
+            (2000, AgentEvent::Mark(None)),
             (0, AgentEvent::NeedApproval { summary: pick("“Gönder” düğmesine basılsın mı?", "Send this message?"), reason: pick("Önizleme: hiçbir şey yapılmaz.", "Preview: nothing will be sent."), by_voice: ByVoice::No }),
+            (2200, AgentEvent::Reply { text: pick("Yarın saat 10:00 için takvim açıldı.", "Opened the calendar for tomorrow at 10:00.") }),
+            (0, AgentEvent::Done { summary: String::new() }),
         ];
         for (ms, event) in steps {
             std::thread::sleep(Duration::from_millis(ms));

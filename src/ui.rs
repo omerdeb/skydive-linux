@@ -147,6 +147,7 @@ struct App {
     overlay: Overlay,
     blur: Option<shell::Blur>,
     settings: RefCell<Option<(gtk::Window, WebView)>>,
+    pending_section: RefCell<Option<String>>,
     model: RefCell<Model>,
     timers: RefCell<HashMap<&'static str, glib::SourceId>>,
     /// Of the shortcut, while it is held: since when, and when it was last told of.
@@ -237,6 +238,10 @@ fn run_script(view: &WebView, function: &str, value: &Value) {
 
 pub fn open(gtk_app: &gtk::Application, demo: bool) {
     let cfg = Config::load();
+    let icon_stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_static(include_bytes!("../assets/icon.png")));
+    if let Ok(pixbuf) = gdk_pixbuf::Pixbuf::from_stream(&icon_stream, gio::Cancellable::NONE) {
+        gtk::Window::set_default_icon(&pixbuf);
+    }
     let (told_sender, told) = unbounded_channel::<Told>();
     let (words, words_receiver) = unbounded_channel::<Word>();
     let (commands, command_receiver) = unbounded_channel::<AgentCommand>();
@@ -293,6 +298,7 @@ pub fn open(gtk_app: &gtk::Application, demo: bool) {
         overlay: Overlay::new(),
         blur: shell::Blur::new(),
         settings: RefCell::default(),
+        pending_section: RefCell::default(),
         timers: RefCell::default(),
         held: Cell::default(),
         own_click: Cell::default(),
@@ -1507,6 +1513,7 @@ impl App {
         window.set_title(&self.say("Skydive Linux Ayarları", "Skydive Linux Settings"));
         // The page has its own title; with one of ours, though empty, the system adds none, and the edges still resize it.
         let title = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        title.set_size_request(0, 0);
         title.show();
         window.set_titlebar(Some(&title));
         window.set_default_size(860, 640);
@@ -1515,7 +1522,7 @@ impl App {
             window.set_visual(screen.rgba_visual().as_ref());
         }
         let look = gtk::CssProvider::new();
-        let _ = look.load_from_data(b"window.skydive { background: transparent; } window.skydive decoration { background: transparent; border: 0; border-radius: 14px; }");
+        let _ = look.load_from_data(b"window.skydive { background: transparent; } window.skydive decoration { background: transparent; border: 0; border-radius: 14px; } window.skydive .titlebar, window.skydive headerbar { min-height: 0; padding: 0; margin: 0; border: 0; background: transparent; box-shadow: none; }");
         window.style_context().add_class("skydive");
         if let Some(screen) = gtk::prelude::WidgetExt::screen(&window) {
             gtk::StyleContext::add_provider_for_screen(&screen, &look, gtk::STYLE_PROVIDER_PRIORITY_USER);
@@ -1533,14 +1540,10 @@ impl App {
             }
         });
         let first = section.unwrap_or("provider").to_owned();
+        self.pending_section.replace(Some(first));
         self.settings.replace(Some((window.clone(), view)));
         window.show_all();
         window.present();
-        self.after("section", 400, move |app| {
-            if let Some((_, view)) = app.settings.borrow().as_ref() {
-                run_script(view, "go", &json!(first));
-            }
-        });
     }
 
     fn draw_settings(&self) {
@@ -1597,7 +1600,14 @@ impl App {
         let on = message["value"].as_bool().unwrap_or(false);
         let kind = message["type"].as_str().unwrap_or("");
         match kind {
-            "ready" => return self.draw_settings(),
+            "ready" => {
+                if let Some(section) = self.pending_section.borrow_mut().take() {
+                    if let Some((_, view)) = &*self.settings.borrow() {
+                        run_script(view, "go", &json!(section));
+                    }
+                }
+                return self.draw_settings();
+            }
             "close" => {
                 let window = self.settings.borrow().as_ref().map(|s| s.0.clone());
                 if let Some(window) = window {

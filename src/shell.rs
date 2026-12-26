@@ -176,6 +176,7 @@ pub struct Blur {
     compositor: WlCompositor,
     manager: OrgKdeKwinBlurManager,
     active: RefCell<Option<(*mut c_void, OrgKdeKwinBlur)>>,
+    last: RefCell<Option<(*mut c_void, Vec<(i32, i32, i32, i32, i32)>)>>,
 }
 
 impl Blur {
@@ -195,7 +196,7 @@ impl Blur {
         let q = queue.handle();
         let compositor: WlCompositor = globals.bind(&q, 1..=6, ()).ok()?;
         let manager: OrgKdeKwinBlurManager = globals.bind(&q, 1..=1, ()).ok()?;
-        Some(Self { conn, q, _queue: queue, compositor, manager, active: RefCell::new(None) })
+        Some(Self { conn, q, _queue: queue, compositor, manager, active: RefCell::new(None), last: RefCell::new(None) })
     }
 
     pub fn set(&self, window: &gtk::Window, regions: &[(cairo::RectangleInt, i32)]) {
@@ -218,33 +219,28 @@ impl Blur {
             return;
         };
 
-        let mut active = self.active.borrow_mut();
-        // GTK3 creates a new wl_surface after hide()/show(): never unset a dead surface.
-        if let Some((prev_ptr, _)) = active.as_ref() {
-            if *prev_ptr != ptr {
-                if let Some((_, old)) = active.take() {
-                    old.release();
-                }
-            }
-        }
-        if regions.is_empty() {
-            if let Some((prev_ptr, old)) = active.take() {
-                if prev_ptr == ptr {
-                    self.manager.unset(&surface);
-                }
-                old.release();
-                let _ = self.conn.flush();
-            }
+        let key: Vec<(i32, i32, i32, i32, i32)> = regions
+            .iter()
+            .map(|(rect, radius)| (rect.x(), rect.y(), rect.width(), rect.height(), *radius))
+            .collect();
+        if self.last.borrow().as_ref().is_some_and(|(prev_ptr, prev_key)| *prev_ptr == ptr && *prev_key == key) {
             return;
         }
-        let blur = match active.as_ref() {
-            Some((_, existing)) => existing.clone(),
-            None => {
-                let created = self.manager.create(&surface, &self.q, ());
-                *active = Some((ptr, created.clone()));
-                created
+
+        // Recreate on every change: KWin 6 can keep the first region when reusing one blur object.
+        if let Some((prev_ptr, old)) = self.active.borrow_mut().take() {
+            if regions.is_empty() && prev_ptr == ptr {
+                self.manager.unset(&surface);
             }
-        };
+            old.release();
+        }
+        if regions.is_empty() {
+            self.last.borrow_mut().take();
+            surface.commit();
+            let _ = self.conn.flush();
+            return;
+        }
+        let blur = self.manager.create(&surface, &self.q, ());
         let wl_region = self.compositor.create_region(&self.q, ());
         for (rect, radius) in regions {
             for (rx, ry, rw, rh) in rounded_spans(rect.x(), rect.y(), rect.width(), rect.height(), *radius) {
@@ -254,10 +250,14 @@ impl Blur {
         blur.set_region(Some(&wl_region));
         blur.commit();
         wl_region.destroy();
+        surface.commit();
         let _ = self.conn.flush();
+        *self.active.borrow_mut() = Some((ptr, blur));
+        *self.last.borrow_mut() = Some((ptr, key));
     }
 
     pub fn clear(&self) {
+        self.last.borrow_mut().take();
         if let Some((_, old)) = self.active.borrow_mut().take() {
             old.release();
             let _ = self.conn.flush();

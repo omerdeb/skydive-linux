@@ -85,10 +85,12 @@ impl Overlay {
                 inner.arrow.set(None);
             }
         }
-        if inner.arrow.get().is_none() {
+        if mark.pointer.is_none() {
+            inner.arrow.set(None);
+        } else if inner.arrow.get().is_none() {
             // It comes from the middle of the screen the first time.
             let s = inner.screen.get();
-            inner.arrow.set(mark.pointer.map(|_| (s.0 + s.2 / 2.0, s.1 + s.3 / 2.0)));
+            inner.arrow.set(Some((s.0 + s.2 / 2.0, s.1 + s.3 / 2.0)));
         }
         inner.mark.replace(Some(mark));
         inner.window.show();
