@@ -539,17 +539,17 @@
         </div>
         <div class="konsole-body">
           <div class="k-cmd"><b>$</b> cargo test --release</div>
-          <div class="k-dim" id="txt-k-test-line">running 55 tests ... 53 passed, 0 failed</div>
+          <div class="k-dim" id="txt-k-test-line">running 61 tests ... 59 passed, 2 ignored</div>
           <div class="k-cmd" style="margin-top:6px"><b>$</b> ./tools/build-deb</div>
           <div class="k-dim" id="txt-k-pkg-line">built skydive-linux_0.4.0_amd64.deb</div>
           <div id="k-summary" class="k-card-group">
             <div id="k-row-1" class="k-stat-row">
               <span class="k-stat-label" id="txt-kl1">Tests</span>
-              <span class="k-stat-val ok" id="txt-kv1">53 passed</span>
+              <span class="k-stat-val ok" id="txt-kv1">59 passed</span>
             </div>
             <div id="k-row-2" class="k-stat-row">
               <span class="k-stat-label" id="txt-kl2">Package</span>
-              <span class="k-stat-val" id="txt-kv2">12.4 MB .deb</span>
+              <span class="k-stat-val" id="txt-kv2">amd64 .deb</span>
             </div>
             <div id="k-row-3" class="k-stat-row">
               <span class="k-stat-label" id="txt-kl3">Stack</span>
@@ -580,7 +580,7 @@
           </div>
           <div id="sent-card">
             <div class="sc-head"><span>Skydive Linux 0.4.0</span><span class="sc-badge" id="txt-sent-badge">Sent</span></div>
-            <div id="txt-sent-body">Tests: 53 passed &middot; Package: 12.4 MB .deb &middot; Stack: Vulkan &middot; KWin &middot; AT-SPI</div>
+            <div id="txt-sent-body">Tests: 59 passed &middot; Package: amd64 .deb &middot; Stack: Vulkan &middot; KWin &middot; AT-SPI</div>
           </div>
           <div id="coffee-msg" class="chat-msg">
             <div class="chat-avatar alt">SC</div>
@@ -727,15 +727,15 @@ const COPY = {
     subRead: "Reading Konsole",
     subFill: "Filling via AT-SPI",
     subSend: "Clicking Send",
-    kTestLine: "running 53 tests ... 53 passed, 0 failed",
+    kTestLine: "running 61 tests ... 59 passed, 2 ignored",
     kPkgLine: "built skydive-linux_0.4.0_amd64.deb",
-    l1: "Tests", v1: "53 passed",
-    l2: "Package", v2: "12.4 MB .deb",
+    l1: "Tests", v1: "59 passed",
+    l2: "Package", v2: "amd64 .deb",
     l3: "Stack", v3: "Vulkan · KWin · AT-SPI",
     chatTitle: "Team Chat — #release",
     alex1: "Ready to drop 0.4.0 notes in #release?",
     sentBadge: "Sent",
-    sentBody: "Tests: 53 passed · Package: 12.4 MB .deb · Stack: Vulkan · KWin · AT-SPI",
+    sentBody: "Tests: 59 passed · Package: amd64 .deb · Stack: Vulkan · KWin · AT-SPI",
     samira: "Awesome, it's live! Coffee break?",
     compTitle: "Release Notes",
     compHint: "Filled through AT-SPI — mouse untouched",
@@ -763,15 +763,15 @@ const COPY = {
     subRead: "Konsole okunuyor",
     subFill: "AT-SPI ile aktarılıyor",
     subSend: "Gönder'e tıklanıyor",
-    kTestLine: "53 test çalıştırıldı ... 53 geçti, 0 hata",
+    kTestLine: "61 test ... 59 geçti, 2 atlandı",
     kPkgLine: "skydive-linux_0.4.0_amd64.deb hazır",
-    l1: "Testler", v1: "53 geçti",
-    l2: "Paket", v2: "12.4 MB .deb",
+    l1: "Testler", v1: "59 geçti",
+    l2: "Paket", v2: "amd64 .deb",
     l3: "Altyapı", v3: "Vulkan · KWin · AT-SPI",
     chatTitle: "Ekip Sohbeti — #release",
     alex1: "0.4.0 sürüm notlarını #release'e atalım mı?",
     sentBadge: "Gönderildi",
-    sentBody: "Testler: 53 geçti · Paket: 12.4 MB .deb · Altyapı: Vulkan · KWin · AT-SPI",
+    sentBody: "Testler: 59 geçti · Paket: amd64 .deb · Altyapı: Vulkan · KWin · AT-SPI",
     samira: "Süper, yayında! Kahve molası?",
     compTitle: "Sürüm Notları",
     compHint: "AT-SPI ile dolduruldu — fareye dokunulmadı",
