@@ -1,28 +1,30 @@
-<img src="assets/skydive-linux.svg" width="72" alt="">
+<img src="assets/icon.png" width="72" alt="">
 
 # Skydive Linux
 
-Tell your Linux desktop what to do, by voice or by typing. Skydive sees the screen, clicks, types and answers, and it stops the moment you touch the mouse.
+Tell your Linux desktop what to do, by voice or by typing. Skydive sits as a lit cloud at the top of your screen, speaks over blurred KWin glass and black reply bubbles, draws where it acts with a red hand-drawn mark and its own black pointer, and pauses the moment you use the mouse or keyboard.
 
 Written in Rust. Made for KDE Plasma on Wayland. [Türkçe](docs/TR.md)
 
-![The bar](docs/bar.png)
+![The cloud, blurred glass status pill and pointer](docs/bar.png)
 
 ## What it does
 
-- **One shortcut.** Tap `Ctrl+Alt+Space` for the bar, hold it to speak and let go to send. While Skydive works, the same key stops it.
+- **One shortcut, ongoing conversation.** Press `Ctrl+Alt+Space` to open listening (or typing, if you choose it in Settings) and keep talking until you close it. Hold the shortcut to speak one request and let go to send. Say something new while it works to redirect it, or say "stop", "cancel", or "confirm". You can also enable wake-word calling by name.
 - **Simple things at once.** Opening an app or a site, searching, media keys, volume, windows and sums need no model and no key.
-- **The rest with the model you choose.** OpenRouter, OpenAI, Anthropic, Google, Ollama or any compatible address. It gets the screen and the names and places of the buttons on it.
-- **Your voice stays here.** Whisper large-v3-turbo runs on the GPU through Vulkan. It is loaded when you speak and let go after five idle minutes.
-- **You are in charge.** It asks before it deletes, sends, pays or runs a command. Touching the mouse, the keyboard or `Esc` stops it.
-- **Three ways of working.** Do it, show me where to press, or only say what you would do.
+- **The rest with the model you choose.** OpenRouter, OpenAI, Anthropic, Google, Ollama, any compatible address, or your existing subscription plan. It gets the screen and the names and places of the buttons on it.
+- **Your voice stays here.** Whisper large-v3-turbo runs on the GPU through Vulkan. It is loaded when you speak and let go after five idle minutes (or kept warm if you prefer). Media sound lowers while you speak and comes back afterwards.
+- **Your mouse stays yours.** Buttons and empty fields are pressed through accessibility (AT-SPI) without touching your cursor. Where only the mouse works, it borrows the pointer briefly and puts it back.
+- **You are in charge.** Pick individually what it asks about before acting (sending, paying, deleting, trash, closing, copying, terminal/system, passwords). Touching the mouse or keyboard pauses it until you let go; pressing `Esc` twice (or the shortcut) stops it.
+- **Three ways of working, pace and rules.** Do it, show me where to press (with a red hand-drawn mark), or preview only. Choose pace (deliberate, balanced, fast), typing or paste-only, step limit, and persistent instructions in Settings.
+- **Real blurred glass.** On KDE Plasma, KWin blurs the background behind the status pill, bar and confirmation card.
 - **MCP.** `skydive-linux --mcp` gives the same eyes and hands to other AI tools.
 
 | Asking first | Showing where to press |
 | --- | --- |
-| ![A question before a risky step](docs/confirmation.png) | ![A frame around the place to press](docs/guide.png) |
+| ![A blurred glass confirmation card](docs/confirmation.png) | ![A hand-drawn red mark around the button to press](docs/guide.png) |
 
-![Settings](docs/settings.png)
+![Settings — Actions](docs/settings.png)
 
 ## Install
 
@@ -67,14 +69,18 @@ cargo build --release
 
 | | |
 | --- | --- |
-| `src/ui.rs` | The state of the bar, the pill, the answer and Settings. The pages in `ui/` only draw it. |
-| `src/agent.rs` | The loop: look, act, look again. Also what is asked first. |
+| `src/ui.rs` | The state of the cloud, the status pill, the bar, the answer and Settings. The pages in `ui/` only draw it. |
+| `src/shell.rs` | Layer-shell placement and KWin background blur (`org_kde_kwin_blur_manager`). |
+| `src/overlay.rs` | Click-through overlay with the hand-drawn red mark, click ring and black pointer. |
+| `src/agent.rs` | The loop: look, act, look again. Also per-category approvals, pace and persistent instructions. |
 | `src/fast.rs` | What is certain enough to do without a model. |
 | `src/chatgpt.rs` | Sign in with ChatGPT, and the requests that go to the plan. |
 | `src/outside.rs` | Runs the program of a plan, and gives it the tools over MCP. |
 | `src/desktop/` | The hands and the eyes: KWin on Plasma, the desktop portals or X11 elsewhere. |
-| `src/access.rs` | The names and places of the buttons, through AT-SPI. |
+| `src/access.rs` | Pressing buttons and filling empty fields through AT-SPI, without moving your mouse. |
 | `src/voice.rs` | The microphone and Whisper. |
+| `src/hearing.rs` | Wake-word detection and spoken commands ("stop", "cancel", "confirm"). |
+| `src/sound.rs` | Lowers speaker playback while you speak and restores it afterwards. |
 | `src/person.rs` | Notices the person. It learns that a key was pressed, never which one, apart from `Esc`. |
 
 On Plasma, Skydive needs no permission window: KWin grants the input and screenshot interfaces to the program named in the installed desktop file.
@@ -89,4 +95,4 @@ Tested on Debian 13 with KDE Plasma 6.3 on Wayland. The portal and X11 paths for
 
 ## Credits
 
-The look of the bar, the pill and the settings, the way of working with KWin and the pointer pictures come from [Versailles](https://github.com/graseeel/Versailles). Everything else that is not ours is in [NOTICE](NOTICE). Independent project, not affiliated with OpenAI or Skydive. [Apache-2.0](LICENSE)
+The cloud, dart, app icon and black pointer in `assets/` are drawn by `tools/draw-mark`, and the backdrop in the README images by `tools/draw-sky`. The settings layout and the KWin approach started from [Versailles](https://github.com/graseeel/Versailles). Everything else that is not ours is in [NOTICE](NOTICE). Independent project, not affiliated with OpenAI or Skydive. [Apache-2.0](LICENSE)

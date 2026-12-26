@@ -61,7 +61,7 @@ impl ksni::Tray for Tray {
 
 /// The icon as the bus wants it: alpha first.
 pub fn icon() -> Vec<Icon> {
-    let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_static(include_bytes!("../assets/skydive-linux.svg")));
+    let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_static(include_bytes!("../assets/icon.png")));
     let Ok(picture) = gdk_pixbuf::Pixbuf::from_stream_at_scale(&stream, 64, 64, true, gio::Cancellable::NONE) else { return Vec::new() };
     let Some(picture) = picture.add_alpha(false, 0, 0, 0).ok() else { return Vec::new() };
     let (width, height, stride) = (picture.width(), picture.height(), picture.rowstride() as usize);
