@@ -23,7 +23,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 /// A long command is not left running behind.
 const LONGEST_COMMAND: Duration = Duration::from_secs(60);
 /// How long programs take to show what came of a click.
-const SETTLE: Duration = Duration::from_millis(450);
+const SETTLE: Duration = Duration::from_millis(180);
 
 /// Where it acts, in the desktop.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -988,12 +988,12 @@ impl AgentRuntime {
                 let (desktop, name) = (self.desktop.clone(), text("name"));
                 let done = tokio::task::spawn_blocking(move || desktop.open_app(&name)).await.map_err(|e| e.to_string())??;
                 // A program takes longer to appear than a button to react.
-                tokio::time::sleep(Duration::from_millis(900)).await;
+                tokio::time::sleep(Duration::from_millis(600)).await;
                 done
             }
             "open_url" => {
                 let done = self.desktop.open_url(&text("url"))?;
-                tokio::time::sleep(Duration::from_millis(1200)).await;
+                tokio::time::sleep(Duration::from_millis(800)).await;
                 done
             }
             "batch_actions" => {
@@ -1004,7 +1004,7 @@ impl AgentRuntime {
                     }
                     let done = Box::pin(self.execute(&part)).await.map_err(|e| format!("{} | {}: {e}", log.join(" | "), part.name))?;
                     log.push(format!("{}: {}", part.name, done.0));
-                    tokio::time::sleep(Duration::from_millis(120)).await;
+                    tokio::time::sleep(Duration::from_millis(35)).await;
                 }
                 log.join(" | ")
             }

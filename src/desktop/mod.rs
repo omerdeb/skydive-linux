@@ -224,6 +224,7 @@ impl DesktopController {
             }
             "kod" | "vscode" | "vs code" | "code" => &["code", "codium"],
             "discord" | "vesktop" => &["vesktop", "discord"],
+            "satranc" | "satranç" | "chess" | "skydive chess" | "satranc makinesi" | "satranç makinesi" => &["skydive-chess"],
             _ => &[],
         };
 

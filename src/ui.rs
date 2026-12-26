@@ -527,7 +527,7 @@ impl App {
             return;
         }
         // The next frame, and KWin's after it.
-        glib::timeout_add_local_once(Duration::from_millis(45), move || { let _ = done.send(()); });
+        glib::timeout_add_local_once(Duration::from_millis(25), move || { let _ = done.send(()); });
     }
 
     /// Where the person is, before anything is shown.

@@ -466,12 +466,12 @@ impl Kwin {
     /// Moves as a hand does, so that what reacts to the mouse on its way does.
     async fn glide(&self, to: (f64, f64)) -> Result<(), String> {
         let from = self.free_desktop().await?.pointer;
-        let steps = (((to.0 - from.0).hypot(to.1 - from.1) / 90.0) as u32).clamp(1, 14);
+        let steps = (((to.0 - from.0).hypot(to.1 - from.1) / 90.0) as u32).clamp(1, 8);
         for i in 1..=steps {
             let t = i as f64 / steps as f64;
             let t = t * t * (3.0 - 2.0 * t);
             self.hand(|h| h.go(from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t))?;
-            tokio::time::sleep(Duration::from_millis(8)).await;
+            tokio::time::sleep(Duration::from_millis(5)).await;
         }
         Ok(())
     }
@@ -522,12 +522,12 @@ impl Kwin {
         let _back = self.borrow_mouse(x, y).await?;
         let code = keys::mouse_button_evdev(button);
         for i in 0..if double { 2 } else { 1 } {
-            tokio::time::sleep(Duration::from_millis(if i == 0 { 16 } else { 60 })).await;
+            tokio::time::sleep(Duration::from_millis(if i == 0 { 8 } else { 45 })).await;
             let _held = self.hold(code)?;
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
         // The program must have it before the mouse is gone again.
-        tokio::time::sleep(Duration::from_millis(12)).await;
+        tokio::time::sleep(Duration::from_millis(6)).await;
         Ok(())
     }
 
@@ -536,12 +536,12 @@ impl Kwin {
         let _back = self.borrow_mouse(from.0, from.1).await?;
         let (from, to) = (self.place(from.0, from.1)?, self.place(to.0, to.1)?);
         let _held = self.hold(keys::BTN_LEFT)?;
-        for i in 1..=20 {
-            tokio::time::sleep(Duration::from_millis(12)).await;
-            let t = i as f64 / 20.0;
+        for i in 1..=10 {
+            tokio::time::sleep(Duration::from_millis(6)).await;
+            let t = i as f64 / 10.0;
             self.hand(|h| h.go(from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t))?;
         }
-        tokio::time::sleep(Duration::from_millis(40)).await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
         Ok(())
     }
 
@@ -552,7 +552,7 @@ impl Kwin {
         let ((sx, nx), (sy, ny)) = (clicks(dx), clicks(dy));
         for i in 0..nx.max(ny) {
             self.hand(|h| h.scroll(if i < nx { sx } else { 0 }, if i < ny { sy } else { 0 }))?;
-            tokio::time::sleep(Duration::from_millis(12)).await;
+            tokio::time::sleep(Duration::from_millis(6)).await;
         }
         Ok(())
     }
