@@ -1,12 +1,12 @@
-<img src="assets/icon.png" width="72" alt="">
+![Skydive Linux in a dock of glass](docs/hero.png)
 
 # Skydive Linux
 
-Tell your Linux desktop what to do, by voice or by typing. Skydive sits as a lit cloud at the top of your screen, speaks over blurred KWin glass and black reply bubbles, draws where it acts with a red hand-drawn mark and its own black pointer, and pauses the moment you use the mouse or keyboard.
+Tell your Linux desktop what to do, by voice or by typing. Skydive sits as a lit cloud at the top of your screen, and listens until you close it. Its own black arrow leaves the cloud, goes to what it presses and comes back when it has finished. Your mouse stays where it is, and it pauses as soon as you click or type.
 
 Written in Rust. Made for KDE Plasma on Wayland. [Türkçe](docs/TR.md)
 
-![The cloud, blurred glass status pill and pointer](docs/bar.png)
+![Skydive pressing a key of the calculator with its own arrow](docs/bar.png)
 
 [Watch demo (16:9)](docs/demo.mp4) · [Vertical demo (9:16)](docs/demo-vertical.mp4)
 
@@ -17,7 +17,7 @@ Written in Rust. Made for KDE Plasma on Wayland. [Türkçe](docs/TR.md)
 - **The rest with the model you choose.** OpenRouter, OpenAI, Anthropic, Google, Ollama, any compatible address, or your existing subscription plan. It gets the screen and the names and places of the buttons on it.
 - **Your voice stays here.** Whisper large-v3-turbo runs on the GPU through Vulkan. It is loaded when you speak and let go after five idle minutes (or kept warm if you prefer). Media sound lowers while you speak and comes back afterwards.
 - **Your mouse stays yours.** Buttons and empty fields are pressed through accessibility (AT-SPI) without touching your cursor. Where only the mouse works, it borrows the pointer briefly and puts it back.
-- **You are in charge.** Pick individually what it asks about before acting (sending, paying, deleting, trash, closing, copying, terminal/system, passwords). Touching the mouse or keyboard pauses it until you let go; pressing `Esc` twice (or the shortcut) stops it.
+- **You are in charge.** Pick individually what it asks about before acting (sending, paying, deleting, trash, closing, copying, terminal/system, passwords). A click or a key of yours pauses it until you let go; pressing `Esc` twice, or the shortcut, stops it.
 - **Three ways of working, pace and rules.** Do it, show me where to press (with a red hand-drawn mark), or preview only. Choose pace (deliberate, balanced, fast), typing or paste-only, step limit, and persistent instructions in Settings.
 - **Real blurred glass.** On KDE Plasma, KWin blurs the background behind the status pill, bar and confirmation card.
 - **MCP.** `skydive-linux --mcp` gives the same eyes and hands to other AI tools.
@@ -73,7 +73,7 @@ cargo build --release
 | --- | --- |
 | `src/ui.rs` | The state of the cloud, the status pill, the bar, the answer and Settings. The pages in `ui/` only draw it. |
 | `src/shell.rs` | Layer-shell placement and KWin background blur (`org_kde_kwin_blur_manager`). |
-| `src/overlay.rs` | Click-through overlay with the hand-drawn red mark, click ring and black pointer. |
+| `src/overlay.rs` | Its arrow, on the way from the cloud and back, and the red mark around what you are shown or asked about. |
 | `src/agent.rs` | The loop: look, act, look again. Also per-category approvals, pace and persistent instructions. |
 | `src/fast.rs` | What is certain enough to do without a model. |
 | `src/chatgpt.rs` | Sign in with ChatGPT, and the requests that go to the plan. |
@@ -97,4 +97,4 @@ Tested on Debian 13 with KDE Plasma 6.3 on Wayland. The portal and X11 paths for
 
 ## Credits
 
-The cloud, dart, app icon and black pointer in `assets/` are drawn by `tools/draw-mark`, and the backdrop in the README images by `tools/draw-sky`. The settings layout and the KWin approach started from [Versailles](https://github.com/graseeel/Versailles). Everything else that is not ours is in [NOTICE](NOTICE). Independent project, not affiliated with OpenAI or Skydive. [Apache-2.0](LICENSE)
+The cloud, dart, app icon and black pointer in `assets/` are drawn by `tools/draw-mark`, the backdrop in the README images by `tools/draw-sky`, and the picture at the top by `tools/draw-hero`. The settings layout and the KWin approach started from [Versailles](https://github.com/graseeel/Versailles). Everything else that is not ours is in [NOTICE](NOTICE). Independent project, not affiliated with OpenAI or Skydive. [Apache-2.0](LICENSE)

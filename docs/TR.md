@@ -1,12 +1,12 @@
-<img src="../assets/icon.png" width="72" alt="">
+![Cam bir dock üzerinde Skydive Linux](hero.png)
 
 # Skydive Linux
 
-Linux masaüstünüze ne yapacağını söyleyin ya da yazın. Skydive ekranın üstünde parlak bir bulut olarak durur, arkası bulanık cam etiketler ve siyah yanıt baloncuklarıyla konuşur, bastığı yeri kırmızı el çizimi ve kendi siyah imleciyle gösterir; fareye ya da klavyeye dokunduğunuzda duraklar.
+Linux masaüstünüze ne yapacağını söyleyin ya da yazın. Skydive ekranın üstünde parlak bir bulut olarak durur ve siz kapatana kadar dinler. Kendi siyah imleci buluttan çıkar, basacağı yere gider, işi bitince geri döner. Fareniz yerinde kalır; tıkladığınızda ya da bir tuşa bastığınızda duraklar.
 
 Rust ile yazıldı. Wayland üzerinde KDE Plasma için yapıldı. [English](../README.md)
 
-![Bulut, bulanık cam durum etiketi ve imleç](bar.png)
+![Skydive kendi imleciyle hesap makinesinin tuşuna basarken](bar.png)
 
 [Tanıtım videosu (16:9)](demo.mp4) · [Dikey video (9:16)](demo-vertical.mp4)
 
@@ -17,7 +17,7 @@ Rust ile yazıldı. Wayland üzerinde KDE Plasma için yapıldı. [English](../R
 - **Gerisi seçtiğiniz modelle.** OpenRouter, OpenAI, Anthropic, Google, Ollama, uyumlu herhangi bir adres ya da mevcut aboneliğiniz.
 - **Sesiniz bilgisayarda kalır.** Whisper large-v3-turbo ekran kartında çalışır. Konuşunca yüklenir, beş dakika boş kalınca bırakılır (isterseniz hep hazır tutulur). Siz konuşurken hoparlör sesi kısılır, sonra geri açılır.
 - **Fareniz sizde kalır.** Düğmelere ve boş metin kutularına erişilebilirlik (AT-SPI) üzerinden fareye dokunmadan basar. Yalnız fareyle olabilen yerlerde imleci kısaca ödünç alıp geri bırakır.
-- **Karar sizde.** Gönderme, ödeme, kalıcı silme, çöp, kapatma, kopyalama, terminal/sistem ve şifre onaylarını tek tek seçebilirsiniz. Fare veya klavyeye dokununca duraklar, bırakınca sürer; iki kez `Esc` (ya da kısayol) durdurur.
+- **Karar sizde.** Gönderme, ödeme, kalıcı silme, çöp, kapatma, kopyalama, terminal/sistem ve şifre onaylarını tek tek seçebilirsiniz. Siz tıklayınca ya da bir tuşa basınca duraklar, bırakınca sürer; iki kez `Esc` (ya da kısayol) durdurur.
 - **Üç çalışma biçimi, hız ve talimatlar.** Yap, kırmızı el çizimiyle nereye basacağını göster ya da önizle. Ayarlar'dan işlem hızını (yavaş, dengeli, hızlı), açılış biçimini, yazma/yapıştırma tercihini, adım sınırını ve kalıcı talimatlarınızı seçebilirsiniz.
 - **Gerçek bulanık cam.** KDE Plasma'da KWin, durum etiketi, çubuk ve onay kartının arkasını gerçek olarak bulanıklaştırır.
 - **MCP.** `skydive-linux --mcp` aynı yetenekleri diğer yapay zekâ araçlarına açar.

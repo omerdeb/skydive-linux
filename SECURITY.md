@@ -2,6 +2,8 @@
 
 **What leaves the computer.** Your request, a picture of the screen you work on, the names of the buttons in the front window and the titles of the open windows go to the provider you chose, and only when a request needs the model. Voice is written down on this computer unless you choose to send it as sound. Nothing else is sent, and there is no telemetry.
 
+**The open microphone.** Once called, Skydive listens until you close it: the cloud stays on the screen all that time. Listening for its name is off unless you turn it on, and then the microphone is always open. What is heard is written down on this computer. While the cloud is open, words that sound like a request go to your provider, which can also be something said to somebody else in the room. Sending and paying can be confirmed aloud only with its name (“Skydive, confirm”), and deleting, passwords, system settings and terminal commands only with a click.
+
 **Passwords.** A field that its program marks as a password is blacked out in the picture, and Skydive does not type in it. A program that does not mark it cannot be recognised. While the system asks for a password or the screen is locked, Skydive neither looks nor acts.
 
 **Commands.** A terminal command always needs your click, in every mode, and the command itself is what you see. Deleting, sending, paying and sharing are asked about by default. This goes by the words of the button and of the model, so it can miss one: watch what it does where a mistake costs something. No answer in a minute is a no.

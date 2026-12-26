@@ -1,0 +1,34 @@
+<!doctype html>
+<!-- The picture at the top of the README. tools/draw-hero renders it. Every icon here is drawn for it. -->
+<meta charset="utf-8">
+<style>
+* { box-sizing: border-box; margin: 0; }
+body { width: 1280px; height: 560px; overflow: hidden; position: relative; font-family: Inter, 'Noto Sans', sans-serif; background: #8fd3fb; }
+.light { position: absolute; border-radius: 50%; filter: blur(70px); }
+.shine { position: absolute; inset: 0; background: linear-gradient(180deg, rgb(255 255 255 / .22), transparent 45%); }
+.dock { position: absolute; left: -60px; right: -60px; top: 318px; height: 330px; background: linear-gradient(180deg, rgb(255 255 255 / .38), rgb(255 255 255 / .16)); border-top: 2.5px solid rgb(255 255 255 / .82); box-shadow: 0 -14px 50px rgb(20 60 120 / .10), inset 0 24px 40px -20px rgb(255 255 255 / .5); backdrop-filter: blur(30px) saturate(1.3); }
+.row { position: absolute; left: 0; right: 0; bottom: 48px; display: flex; justify-content: center; align-items: flex-end; gap: 44px; }
+.tile { width: 156px; height: 156px; border-radius: 37px; position: relative; flex: none; display: grid; place-items: center; background: linear-gradient(180deg, #fff, #e4eaf5); box-shadow: 0 14px 26px -8px rgb(20 50 110 / .38), 0 2px 5px rgb(20 50 110 / .18), inset 0 2px 1px rgb(255 255 255 / .95), inset 0 -2px 3px rgb(60 90 150 / .16); }
+.tile svg { width: 156px; height: 156px; }
+.dark { background: linear-gradient(180deg, #4b5160, #1b1e27); box-shadow: 0 14px 26px -8px rgb(10 20 50 / .5), inset 0 2px 1px rgb(255 255 255 / .35), inset 0 -2px 3px rgb(0 0 0 / .4); }
+.us { width: 334px; height: 334px; margin: 0 -8px -27px; flex: none; filter: drop-shadow(0 22px 26px rgb(20 50 120 / .26)); }
+.name { position: absolute; left: 50%; top: 74px; transform: translateX(-50%); padding: 17px 38px 19px; border-radius: 40px; font-size: 37px; font-weight: 500; letter-spacing: -.5px; color: #10141f; background: rgb(255 255 255 / .52); box-shadow: 0 12px 30px rgb(20 50 110 / .16), inset 0 1.5px 1px rgb(255 255 255 / .9), inset 0 0 0 1px rgb(255 255 255 / .38); }
+.name::after { content: ''; position: absolute; left: 50%; bottom: -13px; width: 34px; height: 14px; transform: translateX(-50%); background: rgb(255 255 255 / .60); clip-path: path('M0 0 C9 0 12 14 17 14 C22 14 25 0 34 0 Z'); }
+</style>
+<div class="light" style="left:-120px;top:-160px;width:620px;height:560px;background:#c9f0ff"></div>
+<div class="light" style="left:250px;top:-60px;width:330px;height:560px;background:#2f8fe8"></div>
+<div class="light" style="left:120px;top:330px;width:520px;height:330px;background:#20c3e6"></div>
+<div class="light" style="left:560px;top:-190px;width:460px;height:420px;background:#ffd9b8"></div>
+<div class="light" style="left:850px;top:-160px;width:560px;height:460px;background:#ff8a6b"></div>
+<div class="light" style="left:760px;top:170px;width:560px;height:330px;background:#c79be8"></div>
+<div class="light" style="left:900px;top:380px;width:560px;height:300px;background:#7fb4ff"></div>
+<div class="shine"></div>
+<div class="dock"></div>
+<div class="row">
+  <div class="tile"><svg viewBox="0 0 156 156"><defs><linearGradient id="f" x2="0" y2="1"><stop stop-color="#7cc6ff"/><stop offset="1" stop-color="#2b7bea"/></linearGradient><linearGradient id="g" x2="0" y2="1"><stop stop-color="#4b9df5"/><stop offset="1" stop-color="#1b5fd0"/></linearGradient></defs><path d="M32 52a10 10 0 0 1 10-10h22l11 12h39a10 10 0 0 1 10 10v44a10 10 0 0 1-10 10H42a10 10 0 0 1-10-10Z" fill="url(#g)"/><rect x="32" y="63" width="92" height="55" rx="10" fill="url(#f)"/><path d="M42 64.5h72" stroke="#fff" stroke-opacity=".6" stroke-width="2" stroke-linecap="round"/></svg></div>
+  <div class="tile dark"><svg viewBox="0 0 156 156" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="10"><path d="M44 54l25 24-25 24" stroke="#7fe3ff"/><path d="M82 104h32" stroke="#fff"/></svg></div>
+  <img class="us" src="../assets/icon.png" alt="">
+  <div class="tile"><svg viewBox="0 0 156 156"><rect x="42" y="28" width="72" height="100" rx="13" fill="#262a35"/><rect x="51" y="37" width="54" height="23" rx="6" fill="#9fe0f5"/><g fill="#e9edf5"><circle cx="59" cy="76" r="6.6"/><circle cx="78" cy="76" r="6.6"/><circle cx="59" cy="95" r="6.6"/><circle cx="78" cy="95" r="6.6"/><circle cx="59" cy="114" r="6.6"/><circle cx="78" cy="114" r="6.6"/></g><g fill="#3b9bff"><circle cx="97" cy="76" r="6.6"/><circle cx="97" cy="95" r="6.6"/><circle cx="97" cy="114" r="6.6"/></g></svg></div>
+  <div class="tile" style="overflow:hidden"><svg viewBox="0 0 156 156"><defs><linearGradient id="r" x2="0" y2="1"><stop stop-color="#ff8f7a"/><stop offset="1" stop-color="#f0574a"/></linearGradient></defs><path d="M0 0h156v46H0z" fill="url(#r)"/><g fill="#2a2f3c"><circle cx="42" cy="74" r="5.5"/><circle cx="66" cy="74" r="5.5"/><circle cx="90" cy="74" r="5.5"/><circle cx="114" cy="74" r="5.5"/><circle cx="42" cy="98" r="5.5"/><circle cx="66" cy="98" r="5.5"/><circle cx="42" cy="122" r="5.5"/><circle cx="66" cy="122" r="5.5"/><circle cx="90" cy="122" r="5.5"/></g><circle cx="90" cy="98" r="11" fill="#f0574a"/><circle cx="114" cy="98" r="5.5" fill="#2a2f3c"/></svg></div>
+</div>
+<div class="name">Skydive Linux</div>
