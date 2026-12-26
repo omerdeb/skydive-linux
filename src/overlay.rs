@@ -1,4 +1,5 @@
-//! Where it acts: a hand-drawn red mark around what will be pressed, and its own arrow. Nothing there takes the mouse.
+//! Its own arrow, which leaves the cloud, goes to where it acts and comes back; and a hand-drawn red mark around what the person is
+//! shown or asked about. Nothing there takes the mouse.
 use crate::{
     agent::Mark,
     desktop::kwin::Frame,
@@ -24,6 +25,10 @@ struct Inner {
     /// Where the arrow is now, on its way to the mark.
     arrow: Cell<Option<(f64, f64)>>,
     pointer: Option<gdk_pixbuf::Pixbuf>,
+    /// The cloud: how far from the middle of the screen, and from its top.
+    home: Cell<(f64, f64)>,
+    /// It has finished, and is on its way there.
+    returns: Cell<bool>,
     moves: Cell<bool>,
     hidden: Cell<bool>,
 }
@@ -50,6 +55,8 @@ impl Overlay {
             mark: RefCell::default(),
             arrow: Cell::new(None),
             pointer: picture(include_bytes!("../assets/pointer.png")),
+            home: Cell::new((0.0, 34.0)),
+            returns: Cell::new(false),
             moves: Cell::new(false),
             hidden: Cell::new(false),
         });
@@ -70,11 +77,14 @@ impl Overlay {
     pub fn show(&self, mark: Option<Mark>) {
         let inner = &self.0;
         let Some(mark) = mark else {
-            inner.mark.replace(None);
-            inner.arrow.set(None);
-            inner.window.hide();
-            return;
+            if inner.arrow.get().is_none() {
+                return inner.leave();
+            }
+            inner.returns.set(true);
+            inner.mark.replace(Some(Mark { pointer: Some(inner.home()), ..Mark::default() }));
+            return inner.go();
         };
+        inner.returns.set(false);
         let at = mark.pointer.or(mark.frame.map(|f| (f.0 + f.2 / 2.0, f.1 + f.3 / 2.0)));
         if let Some(monitor) = shell::monitor_at(at) {
             let screen = shell::frame_of(&monitor);
@@ -88,17 +98,35 @@ impl Overlay {
         if mark.pointer.is_none() {
             inner.arrow.set(None);
         } else if inner.arrow.get().is_none() {
-            // It comes from the middle of the screen the first time.
-            let s = inner.screen.get();
-            inner.arrow.set(Some((s.0 + s.2 / 2.0, s.1 + s.3 / 2.0)));
+            inner.arrow.set(Some(inner.home()));
         }
         inner.mark.replace(Some(mark));
         inner.window.show();
-        inner.window.queue_draw();
-        if !inner.moves.replace(true) {
-            let moving = inner.clone();
-            glib::timeout_add_local(Duration::from_millis(16), move || moving.step());
+        inner.go();
+    }
+
+    /// Between two steps the arrow stays where it was.
+    pub fn rest(&self) {
+        if self.0.returns.get() {
+            return;
         }
+        let at = self.0.mark.borrow().as_ref().and_then(|m| m.pointer);
+        match at {
+            Some(at) => {
+                self.0.mark.replace(Some(Mark { pointer: Some(at), ..Mark::default() }));
+                self.0.window.queue_draw();
+            }
+            None => self.show(None),
+        }
+    }
+
+    pub fn set_home(&self, home: (f64, f64)) {
+        self.0.home.set(home);
+    }
+
+    /// Whether the arrow is out of the cloud.
+    pub fn is_out(&self) -> bool {
+        self.0.arrow.get().is_some() && !self.0.returns.get()
     }
 
     pub fn is_shown(&self) -> bool {
@@ -118,6 +146,26 @@ impl Overlay {
 }
 
 impl Inner {
+    fn home(&self) -> (f64, f64) {
+        let (s, (x, y)) = (self.screen.get(), self.home.get());
+        (s.0 + s.2 / 2.0 + x, s.1 + y)
+    }
+
+    fn leave(&self) {
+        self.returns.set(false);
+        self.mark.replace(None);
+        self.arrow.set(None);
+        self.window.hide();
+    }
+
+    fn go(self: &Rc<Self>) {
+        self.window.queue_draw();
+        if !self.moves.replace(true) {
+            let moving = self.clone();
+            glib::timeout_add_local(Duration::from_millis(16), move || moving.step());
+        }
+    }
+
     /// Only while the arrow is on its way: the rest of the time nothing is drawn again.
     fn step(&self) -> glib::ControlFlow {
         let to = self.mark.borrow().as_ref().and_then(|m| m.pointer);
@@ -129,6 +177,12 @@ impl Inner {
         let has_come = left.0.hypot(left.1) < 0.6;
         self.arrow.set(Some(if has_come { to } else { (at.0 + left.0 * 0.28, at.1 + left.1 * 0.28) }));
         self.window.queue_draw();
+        // The last points of the way back are inside the cloud.
+        if self.returns.get() && left.0.hypot(left.1) < 6.0 {
+            self.leave();
+            self.moves.set(false);
+            return glib::ControlFlow::Break;
+        }
         if has_come {
             self.moves.set(false);
             return glib::ControlFlow::Break;

@@ -185,7 +185,7 @@ const PAGES = {
     ),
     heading(t('Konuşma', 'Conversation')),
     group(
-      row(t('Konuşmayı sürdür', 'Keep the conversation going'), t('Sesli bir istekten sonra mikrofon bir süre açık kalır', 'After a spoken request the microphone stays open for a while'), toggle('follow_up', s.follow_up, t('Konuşmayı sürdür', 'Keep the conversation going'))),
+      row(t('Konuşmayı sürdür', 'Keep the conversation going'), t('Sesli bir istekten sonra mikrofon açık kalır', 'After a spoken request the microphone stays open'), toggle('follow_up', s.follow_up, t('Konuşmayı sürdür', 'Keep the conversation going'))),
       s.follow_up ? row(t('Ne kadar beklesin', 'How long it waits'), '', list('follow_up_seconds', String(s.follow_up_seconds), [...new Set([0, 30, 60, 300, s.follow_up_seconds])].sort((a, b) => a - b).map(n => [String(n), !n ? t('Ben kapatana kadar', 'Until I close it') : n % 60 ? t(`${n} saniye`, `${n} seconds`) : t(`${n / 60} dakika`, n === 60 ? '1 minute' : `${n / 60} minutes`)]), t('Ne kadar beklesin', 'How long it waits'))) : null,
       row(t('Konuşurken sesi kıs', 'Lower the sound while you speak'), t('Hoparlörden çalan ses kısılır, sonra geri açılır', 'What plays from the speakers is turned down, then back up'), toggle('lower_sound', s.lower_sound, t('Konuşurken sesi kıs', 'Lower the sound while you speak'))),
       row(t('Sessiz mod', 'Silent mode'), t('Yanıtlar yalnız yazılır, okunmaz', 'Answers are written, not read aloud'), asleep('voice_reply', s.voice_reply, t('Sessiz mod', 'Silent mode'))),
@@ -203,8 +203,8 @@ const PAGES = {
     ]),
   ],
   shortcut: () => [
-    about(t('Basınca seçtiğiniz biçimde açılır. Basılı tutup konuşup bırakınca tek istek gönderilir. Yeniden basınca kapanır; çalışırken basınca durdurur.',
-      'Press it to open the way you choose below. Hold it to speak one request and let go to send. Press again to close, or to stop while it works.')),
+    about(t('Basınca seçtiğiniz biçimde açılır. Basılı tutup konuşup bırakınca tek istek gönderilir. Yeniden basınca kapanır. Çalışırken yeniden basmak ya da iki kez Esc durdurur.',
+      'Press it to open the way you choose below. Hold it to speak one request and let go to send. Press again to close. While it works, press again or press Esc twice to stop.')),
     group(row(t('Kısayol', 'Shortcut'), '', el('span', {className: 'keys'}, ...caps(s.shortcut).map(k => el('kbd', {}, k))), recorder())),
     s.refused ? el('p', {className: 'note bad', role: 'status'}, s.refused) : null,
     s.shortcut.toUpperCase() === s.default_shortcut.toUpperCase() ? null : el('div', {className: 'foot'}, push(t('Varsayılana dön', 'Back to the default'), () => say('shortcut', s.default_shortcut))),
@@ -268,7 +268,7 @@ const PAGES = {
       el('label', {className: 'row'}, el('input', {type: 'radio', name: 'theme', checked: v === s.theme, ariaLabel: title, onchange: () => say('theme', v)}),
         el('div', {className: 'what'}, title, v === 'system' ? el('span', {className: 'badge'}, t('Varsayılan', 'Default')) : null), el('span', {className: `sample ${look}`}, el('i'))))),
     heading(t('Çalışırken', 'While it works')),
-    group(row(t('Ekranda göster', 'Show on the screen'), t('Bastığı yeri çerçeve ve kendi imleciyle gösterir', 'Marks where it presses with a frame and its own arrow'), toggle('show_marks', s.show_marks, t('Ekranda göster', 'Show on the screen')))),
+    group(row(t('Ekranda göster', 'Show on the screen'), t('Bastığı yere kendi imleciyle gider', 'Goes to where it presses with its own arrow'), toggle('show_marks', s.show_marks, t('Ekranda göster', 'Show on the screen')))),
   ],
   permissions: () => [
     group(

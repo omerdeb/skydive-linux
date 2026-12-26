@@ -485,7 +485,7 @@ impl App {
                 "turkish": !m.cfg.language.eq_ignore_ascii_case("en"),
                 "bar": m.bar, "status": m.status, "listening": m.listening,
                 "pill": m.pill.is_some(), "state": state, "title": title, "detail": detail,
-                "running": m.running, "left": m.left, "away": self.overlay.is_shown(),
+                "running": m.running, "left": m.left, "away": self.overlay.is_out(),
                 "answer": m.answer,
             })
         };
@@ -1103,7 +1103,7 @@ impl App {
             AgentEvent::Thinking => {
                 // What it shows the person stays until they have seen it.
                 if !self.overlay.is_guiding() {
-                    self.overlay.show(None);
+                    self.overlay.rest();
                 }
                 let title = self.say("Düşünüyorum", "Thinking");
                 self.pill(State::Thinking, title, String::new());
@@ -1115,6 +1115,7 @@ impl App {
             AgentEvent::Mark(mark) => {
                 let shows = self.model.borrow().cfg.show_marks || mark.as_ref().is_some_and(|m| m.label.is_some());
                 self.overlay.show(mark.filter(|_| shows));
+                self.draw();
             }
             AgentEvent::NeedApproval { summary, reason, by_voice } => {
                 {
@@ -1368,6 +1369,10 @@ impl App {
                 let mut glass = Vec::new();
                 for p in message["places"].as_array().into_iter().flatten() {
                     let rect = cairo::RectangleInt::new(number(&p[0]), number(&p[1]), number(&p[2]), number(&p[3]));
+                    if message["mark"].as_bool().unwrap_or(false) && places.is_empty() {
+                        let (x, y) = (rect.x() + rect.width() / 2, rect.y() + rect.height() / 2);
+                        self.overlay.set_home((f64::from(x - PANEL.0 / 2), f64::from(y + 4)));
+                    }
                     places.push(rect);
                     if p[5].as_bool().unwrap_or(false) {
                         glass.push((rect, number(&p[4])));

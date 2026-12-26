@@ -35,7 +35,7 @@ svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColo
 [data-state=thinking] #sway { animation: sway 1.5s infinite ease-in-out; }
 [data-state=acting] #sway { animation: sway 2.6s infinite ease-in-out; }
 /* It is on the screen, at work. */
-[data-state=acting].away #dart { opacity: 0; transform: translate(12px, 16px) scale(.5); }
+.away #dart { opacity: 0; transform: translate(12px, 16px) scale(.5); }
 [data-state=interrupted] #cloud, [data-state=failed] #cloud { filter: saturate(.25) brightness(.9); }
 @keyframes breathe { 50% { transform: scale(1.045); } }
 @keyframes sway { 0%, 100% { transform: rotate(-7deg) scale(1); } 50% { transform: rotate(7deg) scale(1.05); } }
@@ -164,7 +164,7 @@ function place() {
   for (const p of [hint, answer]) if (shown(p)) { p.style.top = `${top}px`; put(p, 18, false); top += p.offsetHeight + GAP; }
   if (JSON.stringify(places) === occupied) return;
   occupied = JSON.stringify(places);
-  say('places', {places});
+  say('places', {places, mark: shown(mark)});
 }
 
 window.level = value => { $('cloud').style.transform = `scale(${1 + .2 * Math.min(1, Math.max(0, value))})`; };

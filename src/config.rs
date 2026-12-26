@@ -156,7 +156,8 @@ impl Pace {
     pub fn pause(self) -> std::time::Duration {
         std::time::Duration::from_millis(match self {
             Self::Deliberate => 700,
-            Self::Balanced => 120,
+            // As long as the arrow takes to get there.
+            Self::Balanced => 220,
             Self::Fast => 0,
         })
     }
@@ -371,6 +372,11 @@ impl Config {
                 self.api_base = base.to_owned();
             }
         }
+    }
+
+    /// In the language of the interface.
+    pub fn say(&self, tr: &str, en: &str) -> String {
+        if self.language.eq_ignore_ascii_case("en") { en } else { tr }.to_owned()
     }
 
     pub fn names(&self) -> Vec<String> {

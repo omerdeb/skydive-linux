@@ -421,7 +421,7 @@ pub fn is_risky(call: &ToolCall, cfg: &Config, seen: &dyn Fn(f64, f64) -> Option
     }
     // What runs is seen before it runs, whatever was chosen.
     if call.name == "run_command" {
-        return Some(("Terminal komutu çalıştırılacak.".into(), ByVoice::No));
+        return Some((cfg.say("Terminal komutu çalıştırılacak.", "A terminal command will run."), ByVoice::No));
     }
     if call.name == "batch_actions" {
         let asked: Vec<_> = parts(call).iter().filter_map(|sub| is_risky(sub, cfg, seen)).collect();
@@ -435,12 +435,12 @@ pub fn is_risky(call: &ToolCall, cfg: &Config, seen: &dyn Fn(f64, f64) -> Option
         let there = seen(call.arguments["x"].as_f64()?, call.arguments["y"].as_f64()?)?;
         // The text of a whole page is not the name of a button.
         let ask = (there.chars().count() < 60).then(|| kind_of(&there)).flatten()?.0;
-        asks(ask).then(|| (format!("Basılacak düğme: {there}"), ask.by_voice()))
+        asks(ask).then(|| (format!("{}: {there}", cfg.say("Basılacak düğme", "The button to press")), ask.by_voice()))
     };
     let named = (call.name == "click").then(button).flatten();
-    let done = kind_of_deed(call).filter(|k| asks(*k)).map(|k| (call_summary(call), k.by_voice()));
-    let told = words.map(|(ask, word)| (format!("Geri alınamayabilir: {word}"), ask.by_voice()));
-    let every = || (cfg.safety == SafetyMode::AskEveryStep).then(|| ("Her adımda sor ayarı açık.".to_owned(), ByVoice::Yes));
+    let done = kind_of_deed(call).filter(|k| asks(*k)).map(|k| (call_summary(call, cfg), k.by_voice()));
+    let told = words.map(|(ask, word)| (format!("{}: {word}", cfg.say("Geri alınamayabilir", "It may not be undone")), ask.by_voice()));
+    let every = || (cfg.safety == SafetyMode::AskEveryStep).then(|| (cfg.say("Her adımda sor ayarı açık.", "You chose to be asked at every step."), ByVoice::Yes));
     named.or(told).or(done).or_else(every)
 }
 
@@ -458,24 +458,28 @@ fn changes_screen(name: &str) -> bool {
     matches!(name, "click" | "drag" | "scroll" | "type_text" | "press_keys" | "open_app" | "open_url" | "batch_actions" | "run_command" | "wait")
 }
 
-fn call_summary(call: &ToolCall) -> String {
+/// In the language of the interface.
+fn call_summary(call: &ToolCall, cfg: &Config) -> String {
+    let say = |tr: &str, en: &str| cfg.say(tr, en);
     if let Some(d) = call.arguments["description"].as_str() {
         if !d.trim().is_empty() {
             return d.trim().to_owned();
         }
     }
     match call.name.as_str() {
-        "observe_screen" => "Ekranı inceliyor".into(),
+        "observe_screen" => say("Ekranı inceliyor", "Looking at the screen"),
         "click" => format!(
-            "Tıklıyor ({:.0}, {:.0})",
+            "{} ({:.0}, {:.0})",
+            say("Tıklıyor", "Clicking"),
             call.arguments["x"].as_f64().unwrap_or(0.0),
             call.arguments["y"].as_f64().unwrap_or(0.0)
         ),
-        "move_mouse" => "İmleci taşıyor".into(),
-        "drag" => "Sürüklüyor".into(),
-        "scroll" => "Kaydırıyor".into(),
+        "move_mouse" => say("İmleci taşıyor", "Moving the pointer"),
+        "drag" => say("Sürüklüyor", "Dragging"),
+        "scroll" => say("Kaydırıyor", "Scrolling"),
         "type_text" => format!(
-            "Yazıyor: {}",
+            "{}: {}",
+            say("Yazıyor", "Typing"),
             call.arguments["text"]
                 .as_str()
                 .unwrap_or("")
@@ -484,7 +488,8 @@ fn call_summary(call: &ToolCall) -> String {
                 .collect::<String>()
         ),
         "press_keys" => format!(
-            "Tuş: {}",
+            "{}: {}",
+            say("Tuş", "Key"),
             call.arguments["keys"]
                 .as_array()
                 .map(|a| a
@@ -494,11 +499,12 @@ fn call_summary(call: &ToolCall) -> String {
                     .join("+"))
                 .unwrap_or_default()
         ),
-        "open_app" => format!("Açıyor: {}", call.arguments["name"].as_str().unwrap_or("")),
-        "open_url" => format!("Bağlantı: {}", call.arguments["url"].as_str().unwrap_or("")),
-        "annotate" => format!("Gösteriyor: {}", call.arguments["label"].as_str().unwrap_or("")),
+        "open_app" => format!("{}: {}", say("Açıyor", "Opening"), call.arguments["name"].as_str().unwrap_or("")),
+        "open_url" => format!("{}: {}", say("Bağlantı", "Link"), call.arguments["url"].as_str().unwrap_or("")),
+        "annotate" => format!("{}: {}", say("Gösteriyor", "Showing"), call.arguments["label"].as_str().unwrap_or("")),
         "run_command" => format!(
-            "Komut: {}",
+            "{}: {}",
+            say("Komut", "Command"),
             call.arguments["command"]
                 .as_str()
                 .unwrap_or("")
@@ -506,10 +512,10 @@ fn call_summary(call: &ToolCall) -> String {
                 .take(60)
                 .collect::<String>()
         ),
-        "batch_actions" => "Toplu adım çalıştırıyor".into(),
-        "wait" => "Bekliyor".into(),
-        "ask_user" => "Soruyor".into(),
-        "finish" => "Tamamlandı".into(),
+        "batch_actions" => say("Toplu adım çalıştırıyor", "Doing several steps"),
+        "wait" => say("Bekliyor", "Waiting"),
+        "ask_user" => say("Soruyor", "Asking"),
+        "finish" => say("Tamamlandı", "Done"),
         other => other.to_owned(),
     }
 }
@@ -789,7 +795,7 @@ impl AgentRuntime {
                 continue;
             }
 
-            let title = call_summary(&call);
+            let title = call_summary(&call, cfg);
             let is_dry = cfg.mode == AgentMode::DryRun
                 || (cfg.mode == AgentMode::Guide && !matches!(call.name.as_str(), "observe_screen" | "annotate" | "wait"));
             let desktop = self.desktop.clone();
@@ -800,7 +806,7 @@ impl AgentRuntime {
                     "run_command" => call.arguments["command"].as_str().unwrap_or("").to_owned(),
                     _ => title.clone(),
                 };
-                self.show(&call);
+                self.show(&call, true);
                 self.tell(AgentEvent::NeedApproval { summary, reason, by_voice });
                 let approved = loop {
                     if let Word::Approve(yes) = self.words.recv().await.ok_or(Stopped)? {
@@ -907,8 +913,8 @@ impl AgentRuntime {
         self.desktop.kwin().ok_or_else(|| "Bu komut yalnız KDE Plasma'da çalışır.".into())
     }
 
-    /// Where a call is about to act.
-    fn show(&self, call: &ToolCall) {
+    /// Where a call is about to act. What the person is asked about is circled.
+    fn show(&self, call: &ToolCall, asks: bool) {
         let number = |name: &str| call.arguments[name].as_f64();
         let (x, y) = match call.name.as_str() {
             "drag" => (number("x2"), number("y2")),
@@ -917,7 +923,7 @@ impl AgentRuntime {
         let Some((x, y)) = x.zip(y) else { return };
         let frame = self.desktop.element_at(x, y).map(|e| Frame(e.x as f64 - 3.0, e.y as f64 - 3.0, e.w as f64 + 6.0, e.h as f64 + 6.0));
         // The whole page is not where it acts.
-        let frame = frame.filter(|f| f.2 < 900.0 && f.3 < 300.0);
+        let frame = frame.filter(|f| asks && f.2 < 900.0 && f.3 < 300.0);
         let picture = if call.name == "click" { "click" } else { "moving" };
         self.tell(AgentEvent::Mark(Some(Mark { frame, pointer: self.desktop.place(x, y), picture, label: None })));
     }
@@ -932,7 +938,7 @@ impl AgentRuntime {
         let text = |name: &str| a[name].as_str().unwrap_or("").to_owned();
         let point = |x: &str, y: &str| a[x].as_f64().zip(a[y].as_f64()).filter(|(x, y)| x.is_finite() && y.is_finite()).ok_or("Koordinat eksik.");
         let whole = |name: &str| a[name].as_i64().unwrap_or(0).clamp(-30, 30) as i32;
-        self.show(call);
+        self.show(call, false);
         if acts {
             tokio::time::sleep(self.pace.pause()).await;
         }
@@ -1055,7 +1061,7 @@ pub fn spawn_demo(events: UnboundedSender<Told>, run: u64, screen: Frame, is_tur
     let _ = std::thread::Builder::new().name("skydive-demo".into()).spawn(move || {
         let pick = |tr: &'static str, en: &'static str| if is_turkish { tr } else { en }.to_owned();
         let mark = |x: f64, y: f64, w: f64, h: f64| Mark {
-            frame: Some(Frame(screen.0 + x, screen.1 + y, w, h)),
+            frame: None,
             pointer: Some((screen.0 + x + w / 2.0, screen.1 + y + h / 2.0)),
             picture: "click",
             label: None,
