@@ -61,6 +61,7 @@ For Skydive to notice your mouse and keyboard, your user must be able to read `/
 
 ```sh
 sudo apt install build-essential cmake ninja-build git curl glslc libvulkan-dev libgtk-3-dev libwebkit2gtk-4.1-dev libatspi2.0-dev desktop-file-utils
+git clone https://github.com/omerdeb/skydive-linux && cd skydive-linux
 ./tools/setup-voice    # whisper.cpp and the speech model, about 550 MB
 cargo test --release
 cargo build --release

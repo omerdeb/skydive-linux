@@ -30,7 +30,7 @@ const SETTLE: Duration = Duration::from_millis(450);
 pub struct Mark {
     pub frame: Option<Frame>,
     pub pointer: Option<(f64, f64)>,
-    /// One of `pointer/`.
+    /// "click" draws a ring where it presses.
     pub picture: &'static str,
     /// What the person is shown, when it only guides.
     pub label: Option<String>,
