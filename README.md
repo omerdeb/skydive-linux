@@ -1,22 +1,45 @@
 ![Skydive Linux in a dock of glass](docs/hero.png)
 
+<div align="center">
+
 # Skydive Linux
 
-Tell your Linux desktop what to do, by voice or by typing. Skydive sits as a lit cloud at the top of your screen, and listens until you close it. Its own black arrow leaves the cloud, goes to what it presses and comes back when it has finished. Your mouse stays where it is, and it pauses as soon as you click or type.
+**A native, local-voice desktop assistant for KDE Plasma on Wayland.**
 
-Written in Rust. Made for KDE Plasma on Wayland. [Türkçe](docs/TR.md)
+[![CI](https://github.com/omerdeb/skydive-linux/actions/workflows/test.yml/badge.svg)](https://github.com/omerdeb/skydive-linux/actions/workflows/test.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+[![Built with Rust](https://img.shields.io/badge/Rust-native-orange.svg)](Cargo.toml)
+[![KDE Plasma 6 Wayland](https://img.shields.io/badge/KDE%20Plasma%206-Wayland-1d99f3.svg)](README.md)
+[![Local Whisper GPU](https://img.shields.io/badge/Whisper-Vulkan%20GPU-16a34a.svg)](#build)
+
+Tell your Linux desktop what to do, by voice or by typing. Skydive sits as a lit cloud at the top of your screen, listens until you close it, and sends its own black arrow to press what you asked while keeping your mouse where it is. [Türkçe](docs/TR.md)
+
+[![Watch the 40s Skydive Linux launch film with sound](docs/demo-preview.webp)](docs/demo.mp4)
+
+Watch with audio: [English 40s (16:9 · 1080p60)](docs/demo.mp4) · [Türkçe 40s (16:9 · 1080p60)](docs/demo-tr.mp4) · [Vertical (9:16)](docs/demo-vertical.mp4)
+
+</div>
 
 ![Skydive pressing a key of the calculator with its own arrow](docs/bar.png)
 
-[Watch demo (16:9)](docs/demo.mp4) · [Vertical demo (9:16)](docs/demo-vertical.mp4)
+## Why Skydive Linux?
+
+| | Skydive Linux | Generic desktop / browser agents |
+| --- | --- | --- |
+| **Voice recognition** | Local Whisper `large-v3-turbo` on Vulkan GPU; speaker-aware ducking (ignores headsets and dummy sinks) | Cloud-only speech APIs or text-only |
+| **Mouse handling** | AT-SPI accessibility clicks first; borrows the cursor briefly only when needed; pauses the instant you click or type | Hijacks and moves your physical cursor |
+| **Window blur & UI** | Native GTK layer-shell + real KWin blur (`org_kde_kwin_blur_manager`) + floating cloud and arrow | Electron overlays or terminal windows |
+| **Speed & local commands** | Fast KWin `FakeInput` actions; apps, sites, search, media, volume, windows and sums run instantly without an LLM | Sends every action through a slow model loop |
+| **AI providers** | BYO API key (OpenRouter, OpenAI, Anthropic, Google, Ollama, custom) or existing subscription plans (ChatGPT, Claude Code, Copilot, Kimi, Grok, Mistral, Qwen, OpenCode) | Locked to one vendor or API billing only |
+| **Privacy & license** | Password fields blacked out; voice never leaves your GPU; conversation kept in memory only; Apache-2.0 | Closed-source or telemetry-heavy |
 
 ## What it does
 
 - **One shortcut, ongoing conversation.** Press `Ctrl+Alt+Space` to open listening (or typing, if you choose it in Settings) and keep talking until you close it. Hold the shortcut to speak one request and let go to send. Say something new while it works to redirect it, or say "stop", "cancel", or "confirm". You can also enable wake-word calling by name.
 - **Simple things at once.** Opening an app or a site, searching, media keys, volume, windows and sums need no model and no key.
 - **The rest with the model you choose.** OpenRouter, OpenAI, Anthropic, Google, Ollama, any compatible address, or your existing subscription plan. It gets the screen and the names and places of the buttons on it.
-- **Your voice stays here.** Whisper large-v3-turbo runs on the GPU through Vulkan. It is loaded when you speak and let go after five idle minutes (or kept warm if you prefer). Media sound lowers while you speak and comes back afterwards.
-- **Your mouse stays yours.** Buttons and empty fields are pressed through accessibility (AT-SPI) without touching your cursor. Where only the mouse works, it borrows the pointer briefly and puts it back.
+- **Your voice stays here.** Whisper `large-v3-turbo` runs on the GPU through Vulkan. It is loaded when you speak and let go after five idle minutes (or kept warm if you prefer). Media playback on speakers lowers while you speak and comes back afterwards; headset and dummy streams are ignored during follow-up listening.
+- **Your mouse stays yours.** Buttons and empty fields are pressed through accessibility (AT-SPI) without touching your cursor. Where only the mouse works, it borrows the pointer briefly with fast KWin actions and puts it back.
 - **You are in charge.** Pick individually what it asks about before acting (sending, paying, deleting, trash, closing, copying, terminal/system, passwords). A click or a key of yours pauses it until you let go; pressing `Esc` twice, or the shortcut, stops it.
 - **Three ways of working, pace and rules.** Do it, show me where to press (with a red hand-drawn mark), or preview only. Choose pace (deliberate, balanced, fast), typing or paste-only, step limit, and persistent instructions in Settings.
 - **Real blurred glass.** On KDE Plasma, KWin blurs the background behind the status pill, bar and confirmation card.
@@ -83,7 +106,7 @@ cargo build --release
 | `src/access.rs` | Pressing buttons and filling empty fields through AT-SPI, without moving your mouse. |
 | `src/voice.rs` | The microphone and Whisper. |
 | `src/hearing.rs` | Wake-word detection and spoken commands ("stop", "cancel", "confirm"). |
-| `src/sound.rs` | Lowers speaker playback while you speak and restores it afterwards. |
+| `src/sound.rs` | Lowers speaker playback while you speak and restores it afterwards; ignores headsets and dummy streams. |
 | `src/person.rs` | Notices the person. It learns that a key was pressed, never which one, apart from `Esc`. |
 
 On Plasma, Skydive needs no permission window: KWin grants the input and screenshot interfaces to the program named in the installed desktop file.
@@ -98,4 +121,4 @@ Tested on Debian 13 with KDE Plasma 6.3 on Wayland. The portal and X11 paths for
 
 ## Credits
 
-The cloud, dart, app icon and black pointer in `assets/` are drawn by `tools/draw-mark`, the backdrop in the README images by `tools/draw-sky`, and the picture at the top by `tools/draw-hero`. The settings layout and the KWin approach started from [Versailles](https://github.com/graseeel/Versailles). Everything else that is not ours is in [NOTICE](NOTICE). Independent project, not affiliated with OpenAI or Skydive. [Apache-2.0](LICENSE)
+The cloud, dart, app icon and black pointer in `assets/` are drawn by `tools/draw-mark`, the backdrop in the README images by `tools/draw-sky`, and the picture at the top by `tools/draw-hero`. The 40-second voiced launch films (`docs/demo.mp4`, `docs/demo-tr.mp4`) are rendered by `tools/render-launch` and mixed by `tools/build-launch-audio`. The settings layout and the KWin approach started from [Versailles](https://github.com/graseeel/Versailles). Everything else that is not ours is in [NOTICE](NOTICE). Independent project, not affiliated with OpenAI or Skydive. [Apache-2.0](LICENSE)

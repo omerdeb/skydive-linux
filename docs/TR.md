@@ -1,22 +1,45 @@
 ![Cam bir dock üzerinde Skydive Linux](hero.png)
 
+<div align="center">
+
 # Skydive Linux
 
-Linux masaüstünüze ne yapacağını söyleyin ya da yazın. Skydive ekranın üstünde parlak bir bulut olarak durur ve siz kapatana kadar dinler. Kendi siyah imleci buluttan çıkar, basacağı yere gider, işi bitince geri döner. Fareniz yerinde kalır; tıkladığınızda ya da bir tuşa bastığınızda duraklar.
+**Wayland üzerinde KDE Plasma için yerel sesli, hızlı masaüstü asistanı.**
 
-Rust ile yazıldı. Wayland üzerinde KDE Plasma için yapıldı. [English](../README.md)
+[![CI](https://github.com/omerdeb/skydive-linux/actions/workflows/test.yml/badge.svg)](https://github.com/omerdeb/skydive-linux/actions/workflows/test.yml)
+[![Lisans: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](../LICENSE)
+[![Rust](https://img.shields.io/badge/Rust-native-orange.svg)](../Cargo.toml)
+[![KDE Plasma 6 Wayland](https://img.shields.io/badge/KDE%20Plasma%206-Wayland-1d99f3.svg)](../README.md)
+[![Yerel Whisper GPU](https://img.shields.io/badge/Whisper-Vulkan%20GPU-16a34a.svg)](../README.md#build)
+
+Linux masaüstünüze ne yapacağını söyleyin ya da yazın. Skydive ekranın üstünde parlak bir bulut olarak durur, siz kapatana kadar dinler ve kendi siyah imleciyle basacağı yere gidip işi bitince geri döner. Fareniz yerinde kalır. [English](../README.md)
+
+[![Skydive Linux 40 sn sesli tanıtım filmi](demo-preview.webp)](demo-tr.mp4)
+
+Sesli izle: [Türkçe 40 sn (16:9 · 1080p60)](demo-tr.mp4) · [English 40s (16:9 · 1080p60)](demo.mp4) · [Dikey (9:16)](demo-vertical.mp4)
+
+</div>
 
 ![Skydive kendi imleciyle hesap makinesinin tuşuna basarken](bar.png)
 
-[Tanıtım videosu (16:9)](demo.mp4) · [Dikey video (9:16)](demo-vertical.mp4)
+## Neden Skydive Linux?
+
+| | Skydive Linux | Genel masaüstü / tarayıcı ajanları |
+| --- | --- | --- |
+| **Ses tanıma** | Vulkan GPU'da yerel Whisper `large-v3-turbo`; kulaklık ve dummy ses akışlarını yok sayar | Yalnız bulut ses API'si ya da yalnız metin |
+| **Fare kontrolü** | Önce AT-SPI ile farenize dokunmadan tıklar; yalnız gerektiğinde imleci ödünç alır; siz dokununca duraklar | Fiziksel imlecinizi ele geçirir |
+| **Görünüm ve bulanıklık** | GTK layer-shell + gerçek KWin bulanıklığı (`org_kde_kwin_blur_manager`) + bulut ve imleç | Electron kaplamaları ya da terminal pencereleri |
+| **Hız ve yerel komutlar** | Hızlı KWin `FakeInput` eylemleri; uygulama, site, medya, ses, pencere ve hesap işleri modelsiz anında | Her komutu yavaş model döngüsünden geçirir |
+| **Sağlayıcılar** | Kendi API anahtarınız (OpenRouter, OpenAI, Anthropic, Google, Ollama, özel) ya da mevcut aboneliğiniz (ChatGPT, Claude Code, Copilot, Kimi, Grok, Mistral, Qwen, OpenCode) | Tek satıcıya ya da yalnız API faturalamasına kilitli |
+| **Gizlilik ve lisans** | Şifre alanları karartılır; ses GPU'nuzdan çıkmaz; konuşma yalnız bellekte tutulur; Apache-2.0 | Kapalı kaynak ya da yoğun telemetri |
 
 ## Neler yapar
 
 - **Tek kısayol, süren konuşma.** `Ctrl+Alt+Space` tuşuna basınca dinleyerek (veya Ayarlar'dan seçtiyseniz yazarak) açılır ve siz kapatana kadar dinlemeyi sürdürür. Basılı tutup konuşup bırakınca tek istek gönderilir. Çalışırken yeni bir şey söylerseniz işi ona göre değiştirir; "dur", "iptal" ve "onayla" sesle söylenebilir. İsterseniz adıyla çağırmayı açabilirsiniz.
 - **Basit işler anında.** Uygulama ve site açma, arama, medya tuşları, ses, pencere işleri ve hesaplama için model de anahtar da gerekmez.
 - **Gerisi seçtiğiniz modelle.** OpenRouter, OpenAI, Anthropic, Google, Ollama, uyumlu herhangi bir adres ya da mevcut aboneliğiniz.
-- **Sesiniz bilgisayarda kalır.** Whisper large-v3-turbo ekran kartında çalışır. Konuşunca yüklenir, beş dakika boş kalınca bırakılır (isterseniz hep hazır tutulur). Siz konuşurken hoparlör sesi kısılır, sonra geri açılır.
-- **Fareniz sizde kalır.** Düğmelere ve boş metin kutularına erişilebilirlik (AT-SPI) üzerinden fareye dokunmadan basar. Yalnız fareyle olabilen yerlerde imleci kısaca ödünç alıp geri bırakır.
+- **Sesiniz bilgisayarda kalır.** Whisper `large-v3-turbo` ekran kartında çalışır. Konuşunca yüklenir, beş dakika boş kalınca bırakılır (isterseniz hep hazır tutulur). Siz konuşurken hoparlör sesi kısılır, sonra geri açılır; kulaklık ve dummy akışları takip dinlemesinde yok sayılır.
+- **Fareniz sizde kalır.** Düğmelere ve boş metin kutularına erişilebilirlik (AT-SPI) üzerinden fareye dokunmadan basar. Yalnız fareyle olabilen yerlerde imleci hızlı KWin eylemleriyle kısaca ödünç alıp geri bırakır.
 - **Karar sizde.** Gönderme, ödeme, kalıcı silme, çöp, kapatma, kopyalama, terminal/sistem ve şifre onaylarını tek tek seçebilirsiniz. Siz tıklayınca ya da bir tuşa basınca duraklar, bırakınca sürer; iki kez `Esc` (ya da kısayol) durdurur.
 - **Üç çalışma biçimi, hız ve talimatlar.** Yap, kırmızı el çizimiyle nereye basacağını göster ya da önizle. Ayarlar'dan işlem hızını (yavaş, dengeli, hızlı), açılış biçimini, yazma/yapıştırma tercihini, adım sınırını ve kalıcı talimatlarınızı seçebilirsiniz.
 - **Gerçek bulanık cam.** KDE Plasma'da KWin, durum etiketi, çubuk ve onay kartının arkasını gerçek olarak bulanıklaştırır.

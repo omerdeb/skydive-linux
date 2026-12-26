@@ -32,11 +32,16 @@ src/at.rs contains generated declarations for Debian 13 libatspi, dynamically
 linked under LGPL-2.1-or-later. See licenses/LGPL-2.1.txt. GTK and gtk-layer-shell
 are independent shared libraries. Cargo.lock records Rust dependency versions.
 
-The demo videos in docs/ (rendered by tools/render-demo and tools/build-demo-audio)
-load system desktop icons (KDE Breeze icons, LGPL-3.0-or-later, and Firefox icon,
-MPL-2.0) at render time without bundling them in source control. Their soundtrack
-uses:
-- Leonxlnx/earshot (MIT) for the warm electric piano bed and launch-kit SFX takes;
+The launch films in docs/ (demo.mp4 and demo-tr.mp4, rendered by
+tools/render-launch and mixed by tools/build-launch-audio; vertical demo
+demo-vertical.mp4 rendered by tools/render-demo and tools/build-demo-audio)
+load system desktop icons (KDE Breeze icons, LGPL-3.0-or-later, and Firefox
+icon, MPL-2.0) at render time without bundling them in source control. Their
+soundtrack uses:
+- ElevenLabs (Eleven v4) voiceover narration for the 40-second English and
+  Turkish launch films;
+- Leonxlnx/earshot (MIT) for the music bed, ambient air pad and launch-kit SFX
+  takes;
 - WordPress/openverse (Freesound CC0-1.0) recordings by bigmonmulgrew (mechanical
   keys), TubbsMedia (marker circles), Jummit (soft UI click), Masgame (mouse
   click), Kinoton (whoosh) and Sclolex (wipe);
