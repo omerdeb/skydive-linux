@@ -2,7 +2,7 @@
 //! answer. The pages in `ui/` only draw it; everything is decided here.
 use crate::{
     agent::{self, AgentCommand, AgentEvent, AgentRuntime, Runs, Told, Word},
-    config::{AgentMode, Ask, ByVoice, Config, Provider, SafetyMode, VoiceInputMode, PRESET_MODELS},
+    config::{AgentMode, Ask, ByVoice, Config, Pace, Provider, SafetyMode, VoiceInputMode, PRESET_MODELS},
     chatgpt,
     desktop::{
         kwin::Cover,
@@ -40,6 +40,8 @@ use webkit2gtk::{SettingsExt, UserContentManager, UserContentManagerExt, WebView
 const PANEL: (i32, i32) = (720, 620);
 /// The time a thing takes to leave (`panel.html`).
 const LEAVING: u64 = 180;
+/// So long after the person last touched the mouse or the keyboard, it goes on.
+const GIVES_WAY: Duration = Duration::from_millis(1500);
 /// Longer than this, the shortcut is held to speak, and letting go of it sends.
 const HOLD: Duration = Duration::from_millis(350);
 const TO_APPROVE: u32 = 60;
@@ -69,7 +71,7 @@ impl State {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Waiting {
     Nothing,
     Approval,
@@ -113,7 +115,15 @@ struct Model {
     ear: Ear,
     /// What is being written down while the microphone already listens on.
     late: HashMap<u64, Ear>,
-    /// Until when the next request is waited for.
+    /// It was called, and is there until it is closed.
+    open: bool,
+    /// The person writes: the microphone is closed until they open it.
+    muted: bool,
+    /// Something was asked since it was called.
+    asked: bool,
+    /// The person took the mouse or the keyboard.
+    paused: bool,
+    /// When it closes by itself, if nothing is said.
     until: Option<Instant>,
     dark: bool,
     run: u64,
@@ -142,6 +152,7 @@ struct App {
     held: Cell<Option<(Instant, Instant)>>,
     /// When the person last clicked on something of ours.
     own_click: Cell<Option<Instant>>,
+    escaped: Cell<Option<Instant>>,
     lets_through: Cell<bool>,
     hidden: Cell<bool>,
     places: RefCell<Vec<cairo::RectangleInt>>,
@@ -176,10 +187,7 @@ fn look_of(cfg: &Config) -> tray::Look {
 
 fn speech_of(cfg: &Config) -> Speech {
     let language = if cfg.speech_language.is_empty() { &cfg.language } else { &cfg.speech_language };
-    // The name is one of the words it would write wrong.
-    let names = if cfg.wake { cfg.wake_names.as_str() } else { "" };
-    let words: Vec<_> = [names, cfg.words.as_str()].into_iter().filter(|w| !w.trim().is_empty()).collect();
-    Speech { language: language.clone(), words: words.join(", "), kept: cfg.keep_voice || cfg.wake }
+    Speech { language: language.clone(), words: cfg.expected_words(), kept: cfg.keep_voice || cfg.wake }
 }
 
 fn hears() -> bool {
@@ -269,7 +277,7 @@ pub fn open(gtk_app: &gtk::Application, demo: bool) {
     window.set_title("Skydive Linux");
     window.set_size_request(PANEL.0, PANEL.1);
     shell::prepare(&window, c"skydive-linux", Place::Top);
-    let (view, messages) = page(&include_str!("../ui/panel.html").replace("@MARK@", include_str!("../assets/skydive-linux.svg")));
+    let (view, messages) = page(&include_str!("../ui/panel.html").replace("@CLOUD@", &glib::base64_encode(include_bytes!("../assets/cloud.png"))).replace("@DART@", &glib::base64_encode(include_bytes!("../assets/dart.png"))));
     window.add(&view);
     view.show();
     gtk_app.add_window(&window);
@@ -285,6 +293,7 @@ pub fn open(gtk_app: &gtk::Application, demo: bool) {
         timers: RefCell::default(),
         held: Cell::default(),
         own_click: Cell::default(),
+        escaped: Cell::default(),
         lets_through: Cell::default(),
         hidden: Cell::default(),
         places: RefCell::default(),
@@ -313,6 +322,10 @@ pub fn open(gtk_app: &gtk::Application, demo: bool) {
             not_for_us: false,
             ear: Ear::Request,
             late: HashMap::new(),
+            open: false,
+            muted: false,
+            asked: false,
+            paused: false,
             until: None,
             dark: true,
             run: 0,
@@ -446,7 +459,7 @@ impl App {
                 "turkish": !m.cfg.language.eq_ignore_ascii_case("en"),
                 "bar": m.bar, "status": m.status, "listening": m.listening,
                 "pill": m.pill.is_some(), "state": state, "title": title, "detail": detail,
-                "running": m.running, "left": m.left,
+                "running": m.running, "left": m.left, "away": self.overlay.is_shown(),
                 "answer": m.answer,
             })
         };
@@ -539,18 +552,69 @@ impl App {
         });
     }
 
-    /// As the shortcut does: open, and already listening.
+    /// It is there, and listens until it is closed.
     fn call(self: &Rc<Self>) {
-        self.open_bar();
-        if hears() {
-            self.open_ear(Ear::Request);
+        let types = self.model.borrow().cfg.opens_typing || !hears();
+        self.go_to_person();
+        {
+            let mut m = self.model.borrow_mut();
+            (m.open, m.muted, m.asked, m.answer) = (true, types, false, None);
         }
+        self.renew();
+        if types {
+            self.open_bar();
+        } else {
+            self.listen("");
+        }
+    }
+
+    fn renew(&self) {
+        let mut m = self.model.borrow_mut();
+        let seconds = m.cfg.follow_up_seconds;
+        m.until = (seconds > 0).then(|| Instant::now() + Duration::from_secs(seconds));
+    }
+
+    /// Whatever is asked first after a call is for it. Later, others may be speaking.
+    fn listen(self: &Rc<Self>, hint: &str) {
+        if !self.model.borrow().bar {
+            let title = self.say("Dinliyorum", "Listening");
+            self.pill(State::Listening, title, hint.to_owned());
+        }
+        let ear = if self.model.borrow().asked { Ear::Next } else { Ear::Request };
+        self.open_ear(ear);
+    }
+
+    /// Nothing was said for this long.
+    fn listen_on_or_close(self: &Rc<Self>, hint: &str) {
+        let (open, until) = { let m = self.model.borrow(); (m.open, m.until) };
+        if open && until.is_none_or(|u| u > Instant::now() + Duration::from_millis(500)) {
+            self.listen(hint);
+        } else {
+            self.close();
+        }
+    }
+
+    /// Nothing of it is left on the screen.
+    fn close(self: &Rc<Self>) {
+        self.end_voice();
+        self.tts.stop();
+        for timer in ["next", "pill", "answer", "guide"] {
+            self.cancel(timer);
+        }
+        if !self.model.borrow().running {
+            self.overlay.show(None);
+        }
+        {
+            let mut m = self.model.borrow_mut();
+            (m.open, m.pill, m.answer) = (false, None, None);
+        }
+        self.leave_bar();
+        self.rest();
     }
 
     fn close_bar(self: &Rc<Self>) {
         self.end_voice();
         self.leave_bar();
-        self.rest();
     }
 
     /// What is being said goes on.
@@ -587,10 +651,8 @@ impl App {
             }
             let seconds = Duration::from_secs;
             let (patience, longest) = match ear {
-                Ear::Request => (seconds(10), seconds(30)),
-                Ear::Next => (m.until.map_or(Duration::ZERO, |u| u.saturating_duration_since(Instant::now())), seconds(30)),
-                // Nothing longer is an order: it is not even written down.
-                Ear::Order => (seconds(60), seconds(3)),
+                Ear::Request | Ear::Next => (m.until.map_or(seconds(60), |u| u.saturating_duration_since(Instant::now()).min(seconds(60))), seconds(30)),
+                Ear::Order => (seconds(60), seconds(20)),
                 Ear::Name => (seconds(60), seconds(20)),
                 Ear::Test => (seconds(5), seconds(8)),
             };
@@ -639,7 +701,7 @@ impl App {
         self.after("rest", 300, |app| {
             let is_free = |app: &App| {
                 let m = app.model.borrow();
-                m.cfg.wake && !m.running && !m.bar && !m.listening
+                m.cfg.wake && !m.running && !m.bar && !m.open && !m.listening
             };
             if !is_free(app) || !hears() {
                 return;
@@ -697,14 +759,13 @@ impl App {
                 match ear {
                     Ear::Order => self.open_ear(Ear::Order),
                     Ear::Name => self.rest(),
-                    Ear::Next => self.wait_on(),
+                    Ear::Next | Ear::Request => self.listen_on_or_close(""),
                     Ear::Test => {
                         self.model.borrow_mut().listening = false;
                         let nothing = self.say("Bir şey duymadım. Sistemde hangi mikrofonun seçili olduğuna ve sesine bakın.", "I heard nothing. Check which microphone the system uses, and its volume.");
                         self.notice("microphone", false, &nothing);
                         self.rest();
                     }
-                    Ear::Request => self.not_heard(String::new()),
                 }
             }
             VoiceEvent::Finishing(id) if id == current => {
@@ -767,15 +828,17 @@ impl App {
 
     fn not_heard(self: &Rc<Self>, why: String) {
         self.model.borrow_mut().listening = false;
-        let title = self.say("Duyamadım", "I did not hear you");
+        if why.is_empty() {
+            return self.listen_on_or_close("");
+        }
+        self.model.borrow_mut().muted = true;
         if self.model.borrow().bar {
-            let ready = self.say("Hazır. Konuşun veya yazın.", "Ready. Speak or type.");
-            self.model.borrow_mut().status = if why.is_empty() { ready } else { why };
+            self.model.borrow_mut().status = why;
             self.draw();
         } else {
-            self.pill(State::Failed, if why.is_empty() { title } else { why }, String::new());
+            self.model.borrow_mut().open = false;
+            self.pill(State::Failed, why, String::new());
             self.hide_pill_after(6000);
-            self.rest();
         }
     }
 
@@ -793,27 +856,29 @@ impl App {
             Ear::Name => match after_name {
                 Some(asked) if asked.is_empty() => {
                     self.go_to_person();
-                    let title = self.say("Dinliyorum", "Listening");
-                    self.pill(State::Listening, title, String::new());
-                    self.open_ear(Ear::Request);
+                    let mut m = self.model.borrow_mut();
+                    (m.open, m.muted, m.asked) = (true, false, false);
+                    drop(m);
+                    self.renew();
+                    self.listen("");
                 }
-                Some(asked) => self.submit(asked, By::Voice),
+                Some(asked) => {
+                    (self.model.borrow_mut().open, self.model.borrow_mut().muted) = (true, false);
+                    self.submit(asked, By::Voice);
+                }
                 None => {}
             },
             Ear::Next => {
                 let is_ours = after_name.is_some() || !sound::is_playing();
                 if hearing::said(&rest).is_some_and(|s| s != Said::Yes) {
-                    self.stop_waiting();
+                    self.close();
                 } else if hearing::is_noise(&rest) {
-                    self.wait_on();
+                    self.listen_on_or_close("");
                 } else if is_ours {
                     self.submit(rest, By::Next);
                 } else {
                     let hint = self.say("Ses çalarken önce “Skydive” deyin", "While sound is playing, say “Skydive” first");
-                    if let Some((_, _, detail)) = &mut self.model.borrow_mut().pill {
-                        *detail = hint;
-                    }
-                    self.wait_on();
+                    self.listen_on_or_close(&hint);
                 }
             }
             Ear::Order => {
@@ -834,6 +899,8 @@ impl App {
                         let by = self.say("Sesle durdurdunuz", "You said stop");
                         self.interrupt(&by);
                     }
+                    // Another thing said while it works changes what it does.
+                    (_, None) if !hearing::is_noise(&rest) && rest.split_whitespace().count() > 1 && (after_name.is_some() || !sound::is_playing()) => self.submit(rest, By::Voice),
                     _ => {}
                 }
             }
@@ -841,12 +908,8 @@ impl App {
         }
     }
 
-    /// After a request that was said, the next one needs neither the shortcut nor the name.
+    /// It goes on listening after a request, or leaves when it was only for that one.
     fn listen_for_next(self: &Rc<Self>, after: u64) {
-        let (wants, seconds) = { let m = self.model.borrow(); (m.by != By::Keys && m.cfg.follow_up, m.cfg.follow_up_seconds) };
-        if !wants || !hears() {
-            return self.rest();
-        }
         self.after("next", after, move |app| {
             if app.model.borrow().running || app.model.borrow().bar {
                 return;
@@ -855,38 +918,15 @@ impl App {
             if app.tts.is_speaking() {
                 return app.listen_for_next(300);
             }
-            let until = app.model.borrow().until;
-            app.model.borrow_mut().until = until.filter(|u| *u > Instant::now()).or(Some(Instant::now() + Duration::from_secs(seconds)));
-            let title = app.say("Dinliyorum", "Listening");
-            let detail = app.say("Konuşmayı sürdürebilirsiniz", "You can keep talking");
-            app.pill(State::Listening, title, detail);
-            // Esc closes it as well.
-            if person::is_seen() {
-                app.watch.start();
+            let goes_on = { let m = app.model.borrow(); m.open && !m.muted && m.cfg.follow_up };
+            if goes_on && hears() {
+                app.renew();
+                app.listen("");
+            } else {
+                app.model.borrow_mut().open = false;
+                app.rest();
             }
-            app.open_ear(Ear::Next);
         });
-    }
-
-    fn wait_on(self: &Rc<Self>) {
-        if self.model.borrow().until.is_some_and(|u| u > Instant::now() + Duration::from_millis(500)) {
-            self.open_ear(Ear::Next);
-        } else {
-            self.stop_waiting();
-        }
-    }
-
-    fn stop_waiting(self: &Rc<Self>) {
-        self.watch.stop();
-        self.end_voice();
-        self.cancel("next");
-        {
-            let mut m = self.model.borrow_mut();
-            m.until = None;
-            m.pill = None;
-        }
-        self.draw();
-        self.rest();
     }
 
     // MARK: Requests
@@ -910,21 +950,24 @@ impl App {
 
     /// What was asked by voice is stopped and answered by voice.
     fn listen_for_orders(self: &Rc<Self>) {
-        if self.model.borrow().by != By::Keys && hears() {
+        let hears_orders = { let m = self.model.borrow(); m.open && !m.muted };
+        if hears_orders && hears() {
             self.open_ear(Ear::Order);
         }
     }
 
     fn ask(self: &Rc<Self>, prompt: String, audio_wav: Option<Vec<u8>>, by: By) {
         self.close_bar();
+        // The one before is not forgotten: the model still knows it.
+        let was_running = self.model.borrow().running;
+        let prompt = if was_running { format!("{prompt}\n\n{}", agent::CHANGED).trim().to_owned() } else { prompt };
         let run = self.runs.next();
         {
             let mut m = self.model.borrow_mut();
             m.by = by;
             m.not_for_us = false;
-            if by != By::Next {
-                m.until = None;
-            }
+            m.asked = true;
+            m.paused = false;
         }
         self.begin(run);
         self.listen_for_orders();
@@ -939,6 +982,7 @@ impl App {
         self.cancel("guide");
         self.cancel("next");
         self.cancel("rest");
+        self.cancel("resume");
         self.overlay.show(None);
         {
             let mut m = self.model.borrow_mut();
@@ -985,12 +1029,12 @@ impl App {
         if had_bar {
             self.close_bar();
         }
-        self.model.borrow_mut().answer = None;
+        self.cancel("resume");
+        (self.model.borrow_mut().answer, self.model.borrow_mut().paused) = (None, false);
         let title = self.say("Durduruldu", "Interrupted");
         self.pill(State::Interrupted, title, by.to_owned());
         self.hide_pill_after(3000);
-        self.model.borrow_mut().by = By::Keys;
-        self.rest();
+        self.listen_for_next(1600);
     }
 
     fn pill(self: &Rc<Self>, state: State, title: String, detail: String) {
@@ -1041,7 +1085,7 @@ impl App {
                     m.by_voice = by_voice;
                 }
                 let hint = match by_voice {
-                    _ if self.model.borrow().by == By::Keys || !hears() => String::new(),
+                    _ if !self.model.borrow().open || self.model.borrow().muted || !hears() => String::new(),
                     ByVoice::Yes => self.say(" “Onayla” veya “iptal” diyebilirsiniz.", " You can say “confirm” or “cancel”."),
                     ByVoice::WithName => self.say(" “Skydive, onayla” veya “iptal” diyebilirsiniz.", " You can say “Skydive, confirm” or “cancel”."),
                     ByVoice::No => self.say(" Onay için tıklayın.", " Click to confirm."),
@@ -1064,7 +1108,8 @@ impl App {
                 let status = self.say("Yanıtınızı yazın veya söyleyin.", "Type or say your answer.");
                 self.model.borrow_mut().status = status;
                 self.draw();
-                if self.model.borrow().by != By::Keys {
+                let listens = { let m = self.model.borrow(); m.open && !m.muted };
+                if listens {
                     self.hear_answer();
                 }
             }
@@ -1096,7 +1141,6 @@ impl App {
                     self.draw();
                     return self.listen_for_next(0);
                 }
-                self.model.borrow_mut().until = None;
                 if guides {
                     self.after("guide", 12_000, |app| app.overlay.show(None));
                 }
@@ -1168,29 +1212,49 @@ impl App {
 
     fn did(self: &Rc<Self>, deed: Deed) {
         if !self.model.borrow().running {
-            let waits = self.model.borrow().listening && self.model.borrow().ear == Ear::Next;
-            if waits && matches!(deed, Deed::Escape) {
-                self.stop_waiting();
-            }
             return;
         }
         let is_waiting = self.model.borrow().waiting != Waiting::Nothing;
         match deed {
-            Deed::Escape => self.interrupt("Esc"),
-            _ if is_waiting => {}
-            Deed::Key => {
-                let by = self.say("Klavyeyi kullandınız", "You used the keyboard");
-                self.interrupt(&by);
+            // Once may be meant for the program in front.
+            Deed::Escape => {
+                let twice = self.escaped.replace(Some(Instant::now())).is_some_and(|t| t.elapsed() < Duration::from_secs(1));
+                if twice || !person::is_seen() {
+                    self.escaped.set(None);
+                    self.interrupt("");
+                }
             }
+            _ if is_waiting => {}
+            Deed::Key => self.give_way(),
             // Our own buttons are told of it a little later.
             Deed::Click => self.after("click", 90, |app| {
                 let is_own = app.own_click.get().is_some_and(|t| t.elapsed() < Duration::from_millis(400));
                 if !is_own && app.model.borrow().running && app.model.borrow().waiting == Waiting::Nothing {
-                    let by = app.say("Fareyi kullandınız", "You used the mouse");
-                    app.interrupt(&by);
+                    app.give_way();
                 }
             }),
         }
+    }
+
+    /// The person uses the computer too: it waits until they let go, and goes on.
+    fn give_way(self: &Rc<Self>) {
+        if self.model.borrow().bar {
+            return;
+        }
+        self.runs.give_way(GIVES_WAY);
+        if !std::mem::replace(&mut self.model.borrow_mut().paused, true) {
+            let title = self.say("Duraklatıldı", "Paused");
+            let detail = self.say("Siz bırakınca sürer. Durdurmak için iki kez Esc.", "Goes on when you let go. Esc twice to stop.");
+            self.pill(State::Interrupted, title, detail);
+        }
+        self.after("resume", GIVES_WAY.as_millis() as u64, |app| {
+            app.model.borrow_mut().paused = false;
+            let is_paused = matches!(app.model.borrow().pill, Some((State::Interrupted, ..)));
+            if app.model.borrow().running && is_paused {
+                let title = app.say("Çalışıyorum", "Working");
+                app.pill(State::Thinking, title, String::new());
+            }
+        });
     }
 
     fn key(self: &Rc<Self>, event: ShortcutEvent) {
@@ -1215,24 +1279,25 @@ impl App {
             }
             ShortcutEvent::Released => {
                 let was_held = self.held.take().is_some_and(|h| h.0.elapsed() > HOLD);
-                let m = self.model.borrow();
+                let mut m = self.model.borrow_mut();
                 if was_held && m.listening && m.ear == Ear::Request {
+                    // Held to say one thing: it leaves after that.
+                    m.open = false;
                     m.stop_voice.store(true, Ordering::Relaxed);
                 }
             }
         }
     }
 
-    /// The shortcut also closes what it opened, and takes over from what is being done.
+    /// The shortcut also closes what it opened, and stops what is being done.
     fn toggle(self: &Rc<Self>) {
-        let (running, bar) = (self.model.borrow().running, self.model.borrow().bar);
+        let (running, is_there) = { let m = self.model.borrow(); (m.running, m.open || m.bar) };
         if running {
             self.interrupt("");
-            self.call();
-        } else if bar {
-            self.close_bar();
+        }
+        if running || is_there {
+            self.close();
         } else {
-            self.stop_waiting();
             self.call();
         }
     }
@@ -1264,31 +1329,57 @@ impl App {
                 self.apply_region();
             }
             "submit" => self.submit(message["text"].as_str().unwrap_or("").to_owned(), By::Keys),
-            "typed" if self.model.borrow().listening => {
+            "typed" if !self.model.borrow().muted => {
+                self.model.borrow_mut().muted = true;
                 self.end_voice();
                 self.model.borrow_mut().status = self.say("Hazır. Konuşun veya yazın.", "Ready. Speak or type.");
                 self.draw();
             }
             "speak" => {
                 if self.model.borrow().listening {
-                    self.model.borrow().stop_voice.store(true, Ordering::Relaxed);
+                    self.model.borrow_mut().muted = true;
+                    self.end_voice();
+                    self.draw();
+                } else if hears() {
+                    (self.model.borrow_mut().open, self.model.borrow_mut().muted) = (true, false);
+                    self.renew();
+                    self.listen("");
                 } else {
-                    self.open_ear(Ear::Request);
+                    self.model.borrow_mut().status = self.say("Mikrofon için konuşma modeli ve parec gerekir.", "The microphone needs the speech model and parec.");
+                    self.draw();
                 }
+            }
+            // The mark or its words were clicked: the person wants to write.
+            "write" => {
+                let m = self.model.borrow();
+                let may = !m.bar && m.waiting != Waiting::Approval;
+                drop(m);
+                if may {
+                    self.open_bar();
+                }
+            }
+            // The cross on the mark: it is gone, and so is what it was doing.
+            "close" => {
+                if self.model.borrow().running {
+                    self.interrupt("");
+                }
+                self.close();
             }
             "close_bar" => {
                 if self.model.borrow().waiting == Waiting::Answer {
                     self.interrupt("");
-                } else {
+                } else if self.model.borrow().running {
                     self.close_bar();
+                    self.listen_for_orders();
+                } else {
+                    self.close();
                 }
             }
             "stop" => {
                 if self.model.borrow().running {
                     self.interrupt("");
                 } else {
-                    self.cancel("pill");
-                    self.stop_waiting();
+                    self.close();
                 }
             }
             "approve" => self.approve(true),
@@ -1441,7 +1532,7 @@ impl App {
             "unsaved": m.draft.is_some(), "greets": m.greets,
             "asks": Ask::ALL.map(|a| json!({"id": a, "on": c.asks_before.contains(&a)})), "every_step": c.safety == SafetyMode::AskEveryStep,
             "asks_changed": c.asks_before.len() != Ask::DEFAULT.len() || Ask::DEFAULT.iter().any(|a| !c.asks_before.contains(a)),
-            "paste": c.paste, "speech_language": c.speech_language, "follow_up": c.follow_up, "follow_up_seconds": c.follow_up_seconds,
+            "opens_typing": c.opens_typing, "pace": c.pace, "instructions": c.instructions, "paste": c.paste, "speech_language": c.speech_language, "follow_up": c.follow_up, "follow_up_seconds": c.follow_up_seconds,
             "lower_sound": c.lower_sound, "keep_voice": c.keep_voice, "words": c.words, "wake": c.wake, "wake_names": c.wake_names,
             "voice_size": std::fs::metadata(voice::path()).map_or(0, |f| f.len() / 1_000_000), "computer": computer(),
             "default_shortcut": Config::default().global_shortcut, "tests_microphone": m.ear == Ear::Test && !m.stop_voice.load(Ordering::Relaxed),
@@ -1567,10 +1658,13 @@ impl App {
                         }
                     }
                 }
+                "opens_typing" => c.opens_typing = text == "typing",
+                "pace" => c.pace = serde_json::from_value(message["value"].clone()).unwrap_or(Pace::Balanced),
+                "instructions" => c.instructions = text.chars().take(4000).collect(),
                 "paste" => c.paste = text == "paste",
                 "speech_language" => c.speech_language = text.clone(),
                 "follow_up" => c.follow_up = on,
-                "follow_up_seconds" => c.follow_up_seconds = text.parse().unwrap_or(60).clamp(10, 300),
+                "follow_up_seconds" => c.follow_up_seconds = text.parse().unwrap_or(0).min(3600),
                 "lower_sound" => c.lower_sound = on,
                 "keep_voice" => c.keep_voice = on,
                 "words" => c.words = text.chars().take(400).collect(),

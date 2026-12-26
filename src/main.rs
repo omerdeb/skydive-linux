@@ -141,10 +141,10 @@ fn run() -> Result<(), String> {
         }
         Some("--wav") => {
             let mut m = voice::Engine::load()?;
-            let lang = config::Config::load().language;
+            let cfg = config::Config::load();
             for f in args {
                 let t = std::time::Instant::now();
-                let s = m.infer(&voice::wav(&f)?, false, &lang, "")?;
+                let s = m.infer(&voice::wav(&f)?, false, &cfg.language, &cfg.expected_words())?;
                 println!("{s}");
                 eprintln!("decode {:?}", t.elapsed());
             }

@@ -183,7 +183,7 @@ const PAGES = {
     heading(t('Konuşma', 'Conversation')),
     group(
       row(t('Konuşmayı sürdür', 'Keep the conversation going'), t('Sesli bir istekten sonra mikrofon bir süre açık kalır', 'After a spoken request the microphone stays open for a while'), toggle('follow_up', s.follow_up, t('Konuşmayı sürdür', 'Keep the conversation going'))),
-      s.follow_up ? row(t('Ne kadar beklesin', 'How long it waits'), '', list('follow_up_seconds', String(s.follow_up_seconds), [...new Set([15, 30, 60, 120, 300, s.follow_up_seconds])].sort((a, b) => a - b).map(n => [String(n), n % 60 ? t(`${n} saniye`, `${n} seconds`) : t(`${n / 60} dakika`, n === 60 ? '1 minute' : `${n / 60} minutes`)]), t('Ne kadar beklesin', 'How long it waits'))) : null,
+      s.follow_up ? row(t('Ne kadar beklesin', 'How long it waits'), '', list('follow_up_seconds', String(s.follow_up_seconds), [...new Set([0, 30, 60, 300, s.follow_up_seconds])].sort((a, b) => a - b).map(n => [String(n), !n ? t('Ben kapatana kadar', 'Until I close it') : n % 60 ? t(`${n} saniye`, `${n} seconds`) : t(`${n / 60} dakika`, n === 60 ? '1 minute' : `${n / 60} minutes`)]), t('Ne kadar beklesin', 'How long it waits'))) : null,
       row(t('Konuşurken sesi kıs', 'Lower the sound while you speak'), t('Hoparlörden çalan ses kısılır, sonra geri açılır', 'What plays from the speakers is turned down, then back up'), toggle('lower_sound', s.lower_sound, t('Konuşurken sesi kıs', 'Lower the sound while you speak'))),
       row(t('Sessiz mod', 'Silent mode'), t('Yanıtlar yalnız yazılır, okunmaz', 'Answers are written, not read aloud'), asleep('voice_reply', s.voice_reply, t('Sessiz mod', 'Silent mode'))),
     ),

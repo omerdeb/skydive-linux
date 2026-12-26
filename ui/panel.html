@@ -2,197 +2,201 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
 <title>Skydive Linux</title>
 <style>
-/* The numbers are the ones of Versailles: the bar, the pill and the answer, each under the one before. */
-:root { --ink: #fff; --ink-rgb: 255 255 255; --ground: rgb(28 28 32 / .96); --edge: rgb(255 255 255 / .12); --field: rgb(255 255 255 / .1); --accent: #3a8bff; }
-.light { --ink: #1c1c20; --ink-rgb: 28 28 32; --ground: rgb(252 252 253 / .97); --edge: rgb(0 0 0 / .1); --field: rgb(28 28 32 / .06); }
+/* A cloud at the top of the screen, a word on glass under it, and what it says in black. */
+:root { --ink: #fff; --soft: rgb(255 255 255 / .66); --glass: rgb(52 55 64 / .94); --rim: rgb(255 255 255 / .2); --edge: rgb(0 0 0 / .32); --key: rgb(255 255 255 / .14); --over: rgb(255 255 255 / .26); --accent: #3a8bff; }
+.blurred { --glass: rgb(44 47 56 / .58); }
+.light { --ink: #17181c; --soft: rgb(23 24 28 / .64); --glass: rgb(246 248 252 / .96); --rim: rgb(255 255 255 / .85); --edge: rgb(0 0 0 / .14); --key: rgb(23 24 28 / .08); --over: rgb(23 24 28 / .16); --accent: #0a6cf0; }
+.light.blurred { --glass: rgb(248 250 255 / .62); }
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; background: transparent; overflow: hidden; }
-body { font: 14px/1.3 system-ui, sans-serif; color: var(--ink); cursor: default; user-select: none; -webkit-user-select: none; }
-.card {
-  position: absolute; left: 50%; top: 8px; transform: translateX(-50%); background: var(--ground); border: 1px solid var(--edge);
-  box-shadow: 0 3px 18px rgb(0 0 0 / .29); opacity: 0; visibility: hidden; transition: opacity .15s ease-out, visibility 0s .15s;
-}
-.card.shown { opacity: 1; visibility: visible; transition: opacity .15s ease-out, width .14s ease-out, top .14s ease-out; }
-#bar { width: 440px; height: 108px; border-radius: 22px; }
+body { font: 14px/1.35 Inter, system-ui, sans-serif; color: var(--ink); cursor: default; user-select: none; -webkit-user-select: none; }
+.piece { position: absolute; left: 50%; opacity: 0; visibility: hidden; transform: translateX(-50%) translateY(-6px); transition: opacity .16s ease-out, transform .22s cubic-bezier(.2, .9, .3, 1.2), visibility 0s .16s; }
+.left .piece { left: 0; transform: translateY(-6px); } .right .piece { left: auto; right: 0; transform: translateY(-6px); }
+.piece.shown { opacity: 1; visibility: visible; transform: translateX(-50%); transition: opacity .16s ease-out, transform .26s cubic-bezier(.2, .9, .3, 1.2); }
+.left .piece.shown, .right .piece.shown { transform: none; }
+.left #mark { left: 40px; } .right #mark { right: 40px; }
 /* What is asked in it is done at once, and it must not be in the way. */
 #bar:not(.shown) { transition: none; }
-#top { position: absolute; left: 18px; right: 14px; top: 11px; height: 36px; display: flex; align-items: center; gap: 8px; }
-#status { flex: 1; min-width: 0; font-size: 13px; color: rgb(var(--ink-rgb) / .72); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-#entry {
-  position: absolute; left: 15px; right: 13px; bottom: 13px; width: 410px; height: 40px; padding: 0 14px; border: 1.5px solid transparent; border-radius: 14px;
-  background: var(--field); background-clip: border-box; color: var(--ink); font: inherit; outline: none; caret-color: var(--accent); user-select: text; -webkit-user-select: text;
-}
-#entry:focus { border-color: var(--accent); }
-#entry::placeholder { color: rgb(var(--ink-rgb) / .55); opacity: 1; }
-::selection { background: var(--accent); color: #fff; }
-button { border: 0; font: 600 14px/1 system-ui, sans-serif; color: var(--ink); background: rgb(var(--ink-rgb) / .12); flex: none; }
-button:hover { background: rgb(var(--ink-rgb) / .24); }
+.glass { background: var(--glass); box-shadow: inset 0 0 0 .5px var(--rim), inset 0 1px 0 var(--rim), 0 0 0 .5px var(--edge), 0 4px 16px rgb(0 0 0 / .2); }
+button { border: 0; padding: 0; font: 600 13.5px/1 Inter, system-ui, sans-serif; color: var(--ink); background: var(--key); flex: none; }
+button:hover { background: var(--over); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.words { min-width: 72px; height: 36px; padding: 0 16px; border-radius: 18px; font-variant-numeric: tabular-nums; }
-.main { background: #0865df; color: #fff; }
-.main:hover { background: #0652b8; }
-.round { width: 34px; height: 34px; border-radius: 17px; display: grid; place-items: center; }
-svg { display: block; }
-.glyph { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.glyph .full { fill: currentColor; stroke: none; }
-#pill { min-height: 52px; border-radius: 26px; display: flex; align-items: center; gap: 12px; padding: 9px 8px 9px 15px; overflow: hidden; }
-#mark { width: 24px; height: 24px; flex: none; display: grid; place-items: center; }
-#mark > * { display: none; }
-#mark .own svg { width: 24px; height: 24px; }
-#mark .glyph { width: 22px; height: 22px; }
-[data-state=done] .own, [data-state=acting] .own { display: block !important; }
-[data-state=listening] .meter { display: flex !important; }
-[data-state=thinking] .thinking, [data-state=asking] .asking, [data-state=interrupted] .interrupted, [data-state=failed] .failed { display: block !important; }
-[data-state=asking] .asking { color: var(--accent); }
-[data-state=failed] .failed { color: #e5484d; }
-[data-state=thinking] .thinking circle { animation: think 1.2s infinite ease-in-out; }
-[data-state=thinking] .thinking circle:nth-child(2) { animation-delay: .15s; }
-[data-state=thinking] .thinking circle:nth-child(3) { animation-delay: .3s; }
-@keyframes think { 0%, 60%, 100% { opacity: .35; } 30% { opacity: 1; } }
-#said { overflow-wrap: anywhere; flex: none; }
-#title { font-size: 15px; font-weight: 600; white-space: pre-wrap; }
-#detail { font-size: 13px; color: rgb(var(--ink-rgb) / .72); white-space: pre-wrap; }
-#detail:empty { display: none; }
-#stop, #deny, #approve { display: none; }
-#pill.stops #stop { display: grid; }
-#pill.ended #stop rect, #pill:not(.ended) #stop path { display: none; }
-[data-state=asking] #deny, [data-state=asking] #approve { display: block; }
-[data-state=asking] #deny { margin-right: -4px; }
-#pill:not(.stops):not([data-state=asking]) { padding-right: 17px; }
-#answer { width: 476px; min-height: 56px; border-radius: 20px; padding: 13px 58px 13px 17px; }
-#text { max-height: 300px; margin: 4px 0; overflow-y: auto; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+#mark { top: 2px; width: 56px; height: 56px; z-index: 2; }
+#mark img { position: absolute; inset: 0; width: 56px; height: 56px; pointer-events: none; -webkit-user-drag: none; }
+#sway { position: absolute; inset: 0; }
+#cloud { transition: transform .09s linear; }
+#dart { transition: opacity .18s, transform .3s cubic-bezier(.3, 0, .2, 1); }
+[data-state=listening] #sway { animation: breathe 3.4s infinite ease-in-out; }
+[data-state=thinking] #sway { animation: sway 1.5s infinite ease-in-out; }
+[data-state=acting] #sway { animation: sway 2.6s infinite ease-in-out; }
+/* It is on the screen, at work. */
+[data-state=acting].away #dart { opacity: 0; transform: translate(12px, 16px) scale(.5); }
+[data-state=interrupted] #cloud, [data-state=failed] #cloud { filter: saturate(.25) brightness(.9); }
+@keyframes breathe { 50% { transform: scale(1.045); } }
+@keyframes sway { 0%, 100% { transform: rotate(-7deg) scale(1); } 50% { transform: rotate(7deg) scale(1.05); } }
+.leave { position: absolute; left: 0; top: 2px; width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; background: #14151a; color: #fff; opacity: 0; transition: opacity .12s; }
+.leave:hover { background: #33353d; }
+.leave svg { width: 11px; height: 11px; stroke-width: 3; }
+:hover > .leave, .leave:focus-visible { opacity: 1; }
+
+#label { top: 47px; height: 27px; border-radius: 13.5px; display: flex; align-items: center; gap: 7px; padding: 0 5px 0 12px; font-size: 12.5px; font-weight: 600; white-space: nowrap; z-index: 1; }
+#word { max-width: 330px; overflow: hidden; text-overflow: ellipsis; }
+#label.still { padding-right: 12px; }
+#label.still #stop { display: none; }
+#stop { width: 17px; height: 17px; border-radius: 9px; background: #101116; display: grid; place-items: center; }
+#stop:hover { background: #d92d2d; }
+#stop i { width: 7px; height: 7px; border-radius: 1.6px; background: #fff; }
+
+#bar { top: 47px; width: 372px; height: 44px; border-radius: 22px; display: flex; align-items: center; gap: 6px; padding: 0 7px 0 17px; z-index: 1; }
+#entry { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: var(--ink); font: 500 14.5px Inter, system-ui, sans-serif; outline: none; caret-color: var(--accent); user-select: text; -webkit-user-select: text; }
+#entry::placeholder { color: var(--soft); opacity: 1; }
+::selection { background: var(--accent); color: #fff; }
+.round { width: 30px; height: 30px; border-radius: 15px; display: grid; place-items: center; }
+#speak { background: none; color: var(--soft); } #speak:hover { background: var(--key); }
+#speak.on { background: var(--accent); color: #fff; }
+#speak:not(.on) .off { display: block; } #speak.on .off { display: none; }
+#send { display: none; background: var(--accent); color: #fff; }
+.written #send { display: grid; }
+#status { position: absolute; left: 0; right: 0; top: 52px; text-align: center; pointer-events: none; }
+#status span { display: inline-block; max-width: 100%; padding: 5px 12px; border-radius: 13px; background: rgb(8 9 12 / .93); color: #fff; font-size: 12.5px; }
+#status span:empty { display: none; }
+
+.say { background: rgb(8 9 12 / .94); color: #fff; border-radius: 18px; padding: 9px 15px; max-width: 480px; width: max-content; font-size: 14px; font-weight: 500; box-shadow: 0 4px 18px rgb(0 0 0 / .26); }
+.say > div { white-space: pre-wrap; overflow-wrap: anywhere; }
+#text { max-height: 300px; overflow-y: auto; user-select: text; -webkit-user-select: text; }
 #text::-webkit-scrollbar { width: 6px; }
-#text::-webkit-scrollbar-thumb { background: rgb(var(--ink-rgb) / .24); border-radius: 3px; }
-#answer .round { position: absolute; right: 11px; top: 11px; }
-.meter { display: flex; align-items: center; gap: 3px; height: 24px; flex: none; }
-.meter i { width: 3px; height: 4px; border-radius: 1.5px; background: var(--accent); transition: height .08s; }
-#bar .meter { display: none; }
-#bar.listening .meter { display: flex; }
+#text::-webkit-scrollbar-thumb { background: rgb(255 255 255 / .28); border-radius: 3px; }
+#hint.draft { color: rgb(255 255 255 / .82); }
+.say .leave { left: -6px; top: -6px; background: #33353d; box-shadow: 0 0 0 1px rgb(255 255 255 / .2); }
+
+#ask { top: 47px; width: 356px; border-radius: 24px; padding: 21px 14px 14px; text-align: center; z-index: 1; }
+#what { font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
+#why { font-size: 12.5px; color: var(--soft); margin: 4px 6px 13px; overflow-wrap: anywhere; }
+#choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-variant-numeric: tabular-nums; }
+#choice button { height: 36px; border-radius: 18px; }
+#approve { background: #0a6cf0; color: #fff; } #approve:hover { background: #0857c4; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
 </head>
-<body>
-<section id="bar" class="card" role="dialog" aria-label="Skydive Linux">
-  <div id="top">
-    <div class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-    <div id="status" role="status"></div>
-    <button id="speak" class="words"></button>
-    <button id="shut" class="round"><svg class="glyph" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
-  </div>
+<body data-state="done">
+<div id="mark" class="piece"><div id="sway"><img id="cloud" alt="" src="data:image/png;base64,@CLOUD@"><img id="dart" alt="" src="data:image/png;base64,@DART@"></div><button id="away" class="leave"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<div id="label" class="piece glass" role="status"><span id="word"></span><button id="stop"><i></i></button></div>
+<div id="bar" class="piece glass" role="dialog" aria-label="Skydive Linux">
   <input id="entry" autocomplete="off" spellcheck="false">
-</section>
-<section id="pill" class="card" data-state="done">
-  <div id="mark" aria-hidden="true">
-    <span class="own">@MARK@</span>
-    <div class="meter"><i></i><i></i><i></i><i></i><i></i></div>
-    <svg class="glyph thinking" viewBox="0 0 24 24"><circle class="full" cx="5" cy="12" r="2"/><circle class="full" cx="12" cy="12" r="2"/><circle class="full" cx="19" cy="12" r="2"/></svg>
-    <svg class="glyph asking" viewBox="0 0 24 24"><path d="M12 3l7 2.6v5.6c0 4.4-2.9 7.9-7 9.8-4.1-1.9-7-5.4-7-9.8V5.6z"/><path d="M9 12l2.2 2.2L15.2 10"/></svg>
-    <svg class="glyph interrupted" viewBox="0 0 24 24"><rect class="full" x="6.5" y="5" width="4" height="14" rx="1.3"/><rect class="full" x="13.5" y="5" width="4" height="14" rx="1.3"/></svg>
-    <svg class="glyph failed" viewBox="0 0 24 24"><path d="M12 4L2.8 19.5h18.4z"/><path d="M12 10v4.2"/><circle class="full" cx="12" cy="16.9" r="1"/></svg>
-  </div>
-  <div id="said" role="status"><div id="title"></div><div id="detail"></div></div>
-  <button id="stop" class="round"><svg class="glyph" viewBox="0 0 24 24"><rect class="full" x="6.5" y="6.5" width="11" height="11" rx="2.4"/><path d="M7 7l10 10M17 7L7 17"/></svg></button>
-  <button id="deny" class="words"></button>
-  <button id="approve" class="words main"></button>
-</section>
-<section id="answer" class="card">
-  <div id="text" tabindex="0"></div>
-  <button id="close" class="round"><svg class="glyph" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
-</section>
+  <button id="speak" class="round"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/><path class="off" d="M4.500 4l15 16"/></svg></button>
+  <button id="send" class="round"><svg viewBox="0 0 24 24"><path d="M12 19V5.500M6 11l6-6 6 6"/></svg></button>
+  <div id="status"><span role="status"></span></div>
+</div>
+<div id="ask" class="piece glass" role="alertdialog"><div id="what"></div><div id="why"></div><div id="choice"><button id="deny"></button><button id="approve"></button></div></div>
+<div id="hint" class="piece say"><div role="status"></div></div>
+<div id="answer" class="piece say"><div id="text" tabindex="0"></div><button id="close" class="leave"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
 const say = (type, more) => window.webkit?.messageHandlers.skydive.postMessage(JSON.stringify({type, ...more}));
-const [bar, pill, answer, entry] = ['bar', 'pill', 'answer', 'entry'].map($);
+const [mark, label, bar, ask, hint, answer, entry] = ['mark', 'label', 'bar', 'ask', 'hint', 'answer', 'entry'].map($);
 const GAP = 8;
-let occupied = '';
+let occupied = '', side = 'center';
 
 // What leaves stays drawn as it was.
 window.draw = s => {
-  document.body.classList.toggle('light', !s.dark);
+  const words = s.turkish ? ['Bilgisayarı yönet', 'Mikrofonu aç', 'Mikrofonu kapat', 'Kapat', 'Durdur', 'İptal', 'Onayla', 'Gönder', 'Olmadı', 'Bitti']
+    : ['Control the computer', 'Turn the microphone on', 'Turn the microphone off', 'Close', 'Stop', 'Cancel', 'Confirm', 'Send', 'It did not work', 'Done'];
+  document.body.className = [s.dark ? '' : 'light', s.blurred ? 'blurred' : '', s.away ? 'away' : '', side].join(' ');
   document.documentElement.lang = s.turkish ? 'tr' : 'en';
-  const words = s.turkish ? ['Konuş', 'Bitir', 'Kapat', 'Buraya yazın…', 'Durdur', 'İptal', 'Onayla'] : ['Speak', 'Finish', 'Close', 'Type here…', 'Stop', 'Cancel', 'Confirm'];
-  $('speak').textContent = words[s.listening ? 1 : 0];
-  for (const id of ['shut', 'close']) $(id).ariaLabel = words[2];
-  entry.placeholder = entry.ariaLabel = words[3];
+  $('away').ariaLabel = $('close').ariaLabel = words[3];
+  entry.placeholder = entry.ariaLabel = words[0];
+  $('send').ariaLabel = words[7];
+  $('stop').ariaLabel = words[4];
+  $('speak').ariaLabel = $('speak').title = words[s.listening ? 2 : 1];
+  const asks = s.pill && s.state === 'asking', shows = s.pill && !asks && !s.bar;
+  if (s.pill || s.bar) document.body.dataset.state = s.bar ? (s.listening ? 'listening' : 'done') : s.state;
   if (s.bar) {
-    $('status').textContent = s.status;
-    bar.classList.toggle('listening', s.listening);
+    $('speak').classList.toggle('on', s.listening);
+    $('status').firstElementChild.textContent = s.status;
   }
-  bar.classList.toggle('shown', s.bar);
-  if (s.pill) {
-    const was = pill.classList.contains('shown') ? pill.offsetWidth : 0;
-    pill.dataset.state = s.state;
-    pill.classList.toggle('stops', !['done', 'asking'].includes(s.state));
-    // There is nothing left to stop: it only closes.
-    const ended = ['interrupted', 'failed'].includes(s.state);
-    pill.classList.toggle('ended', ended);
-    $('stop').ariaLabel = words[ended ? 2 : 4];
-    $('title').textContent = s.title;
-    $('detail').textContent = s.detail;
+  if (asks) {
+    $('what').textContent = s.title;
+    $('why').textContent = s.detail;
     $('deny').textContent = `${words[5]} ${s.left}`;
     $('approve').textContent = words[6];
-    fit(was);
   }
-  pill.classList.toggle('shown', s.pill);
+  if (shows) {
+    // A sentence is not a name of what it does: it goes under it.
+    const long = s.state === 'failed' || s.state === 'done';
+    $('word').textContent = long ? words[s.state === 'failed' ? 8 : 9] : s.title;
+    label.classList.toggle('still', ['done', 'failed', 'interrupted'].includes(s.state));
+    const more = [long ? s.title : '', s.detail].filter(Boolean).join('\n');
+    if (more) hint.firstElementChild.textContent = more;
+    hint.classList.toggle('draft', s.state === 'listening');
+    hint.classList.toggle('shown', !!more);
+  } else hint.classList.remove('shown');
+  mark.classList.toggle('shown', s.pill || s.bar);
+  label.classList.toggle('shown', shows);
+  bar.classList.toggle('shown', s.bar);
+  ask.classList.toggle('shown', asks);
   if (s.answer != null && $('text').textContent !== s.answer) {
     $('text').textContent = s.answer;
     $('text').scrollTop = 0;
   }
   answer.classList.toggle('shown', s.answer != null);
-  let top = GAP;
-  const places = [];
-  for (const card of [bar, pill, answer]) {
-    if (!card.classList.contains('shown')) continue;
-    card.style.top = `${top}px`;
-    const width = card === pill ? parseFloat(pill.style.width) : card.offsetWidth;
-    places.push([(innerWidth - width) / 2, top, width, card.offsetHeight]);
-    top += card.offsetHeight + GAP;
-  }
-  if (JSON.stringify(places) !== occupied) {
-    occupied = JSON.stringify(places);
-    say('places', {places});
-  }
+  place();
 };
 
-/** The words are laid out for the width the pill is going to have, not for each one on the way there. */
-function fit(was) {
-  const said = $('said');
-  pill.style.transition = 'none';
-  pill.style.width = 'max-content';
-  said.style.width = 'max-content';
-  const aside = pill.offsetWidth - said.offsetWidth;
-  said.style.width = `${Math.min(640 - aside, Math.ceil(said.getBoundingClientRect().width) + 1)}px`;
-  const width = Math.ceil(pill.offsetWidth);
-  if (was) {
-    pill.style.width = `${was}px`;
-    pill.offsetWidth;
-  } else {
-    pill.style.width = `${width}px`;
-    pill.offsetWidth;
-  }
-  pill.style.transition = '';
-  pill.style.width = `${width}px`;
+/** One under the other; the window takes the mouse only there. */
+function place() {
+  const shown = p => p.classList.contains('shown');
+  const places = [];
+  const put = (p, round, glass) => {
+    const w = p.offsetWidth;
+    const x = p === mark && side !== 'center' ? (side === 'left' ? 40 : innerWidth - 40 - w) : side === 'left' ? 0 : side === 'right' ? innerWidth - w : (innerWidth - w) / 2;
+    places.push([x, p.offsetTop, w, p.offsetHeight, round, glass]);
+  };
+  let top = GAP;
+  if (shown(mark)) { put(mark, 28, false); top = 58 + GAP; }
+  for (const p of [label, bar, ask]) if (shown(p)) { put(p, parseFloat(getComputedStyle(p).borderTopLeftRadius), true); top = p.offsetTop + p.offsetHeight + GAP; }
+  if (shown(bar) && $('status').firstElementChild.textContent) top += $('status').offsetHeight + 2;
+  for (const p of [hint, answer]) if (shown(p)) { p.style.top = `${top}px`; put(p, 18, false); top += p.offsetHeight + GAP; }
+  if (JSON.stringify(places) === occupied) return;
+  occupied = JSON.stringify(places);
+  say('places', {places});
 }
 
-window.level = value => {
-  for (const meter of document.querySelectorAll('.meter')) {
-    [...meter.children].forEach((line, i) => { line.style.height = `${4 + Math.round(18 * Math.min(1, Math.max(0, value)) * (1 - Math.abs(i - 2) / 5))}px`; });
-  }
-};
-window.focusBar = () => { entry.value = ''; entry.focus(); };
+window.level = value => { $('cloud').style.transform = `scale(${1 + .2 * Math.min(1, Math.max(0, value))})`; };
+window.focusBar = () => { entry.value = ''; bar.classList.remove('written'); entry.focus(); };
 
-const on = (id, type) => $(id).addEventListener('click', e => e.isTrusted && say(type));
-on('speak', 'speak'); on('shut', 'close_bar'); on('stop', 'stop'); on('deny', 'deny'); on('approve', 'approve'); on('close', 'close_answer');
-entry.addEventListener('input', () => say('typed'));
+const on = (id, type) => $(id).addEventListener('click', e => { e.stopPropagation(); if (e.isTrusted) say(type); });
+on('speak', 'speak'); on('away', 'close'); on('stop', 'stop'); on('deny', 'deny'); on('approve', 'approve'); on('close', 'close_answer');
+const send = () => entry.value.trim() && say('submit', {text: entry.value});
+$('send').addEventListener('click', e => e.isTrusted && send());
+entry.addEventListener('input', () => { bar.classList.toggle('written', !!entry.value); say('typed'); });
 entry.addEventListener('keydown', e => {
   if (e.isComposing) return;
-  if (e.key === 'Enter' && entry.value.trim()) say('submit', {text: entry.value});
+  if (e.key === 'Enter') send();
   if (e.key === 'Escape') say('close_bar');
+  if (e.ctrlKey && e.key.toLowerCase() === 'd') { e.preventDefault(); say('speak'); }
 });
+// Pulled aside, it goes to that corner; clicked, it opens to write.
+let from = null;
+mark.addEventListener('pointerdown', e => { if (e.button === 0 && !e.target.closest('button')) { from = e.clientX; mark.setPointerCapture(e.pointerId); } });
+mark.addEventListener('pointerup', e => {
+  if (from === null) return;
+  const far = e.clientX - from;
+  from = null;
+  if (Math.abs(far) < 6) return say('write');
+  if (Math.abs(far) < 60) return;
+  const sides = ['left', 'center', 'right'];
+  side = sides[Math.min(2, Math.max(0, sides.indexOf(side) + Math.sign(far)))];
+  document.body.classList.remove(...sides);
+  document.body.classList.add(side);
+  place();
+});
+label.addEventListener('click', () => say('write'));
 for (const type of ['wheel', 'pointerdown', 'pointerenter']) $('text').addEventListener(type, () => say('reading'), {passive: true});
 say('ready');
 </script>

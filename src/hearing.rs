@@ -63,7 +63,12 @@ pub fn after_name(text: &str, names: &[String]) -> Option<String> {
 
 /// Only words that are nothing but that: "sesi durdur" is a request.
 pub fn said(text: &str) -> Option<Said> {
-    match words(text).join(" ").as_str() {
+    let words = words(text).join(" ");
+    // To stop for nothing does no harm, so one letter may be wrong there. To agree for nothing does.
+    if ["durdur", "iptal", "vazgec"].iter().any(|w| distance(&words, w) == 1) {
+        return Some(if words.starts_with("dur") { Said::Stop } else { Said::No });
+    }
+    match words.as_str() {
         "dur" | "durdur" | "dur dur" | "tamam dur" | "yeter" | "stop" | "stop it" | "halt" => Some(Said::Stop),
         "evet" | "onayla" | "onayliyorum" | "evet onayla" | "evet onayliyorum" | "yes" | "confirm" | "yes confirm" => Some(Said::Yes),
         "hayir" | "iptal" | "iptal et" | "vazgec" | "vazgectim" | "onaylama" | "hayir iptal" | "no" | "cancel" => Some(Said::No),
@@ -104,6 +109,8 @@ mod tests {
         assert_eq!(said("Dur!"), Some(Said::Stop));
         assert_eq!(said("Evet, onaylıyorum."), Some(Said::Yes));
         assert_eq!(said("İptal"), Some(Said::No));
+        assert_eq!(said("İptao."), Some(Said::No));
+        assert_eq!(said("Emet"), None);
         for text in ["Müziği durdur", "Evet ama önce kaydet", "Onayla butonuna bas", ""] {
             assert_eq!(said(text), None, "{text}");
         }

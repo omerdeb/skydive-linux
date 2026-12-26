@@ -142,6 +142,26 @@ pub enum SafetyMode {
     Autonomous,
 }
 
+/// How fast it clicks and types.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pace {
+    Deliberate,
+    Balanced,
+    Fast,
+}
+
+impl Pace {
+    /// Before each step, so that it can be followed.
+    pub fn pause(self) -> std::time::Duration {
+        std::time::Duration::from_millis(match self {
+            Self::Deliberate => 700,
+            Self::Balanced => 120,
+            Self::Fast => 0,
+        })
+    }
+}
+
 /// What is asked about before it is done, each chosen by itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -240,9 +260,14 @@ pub struct Config {
     pub language: String,
     /// "tr", "en" or "auto"; empty is the one of the app.
     pub speech_language: String,
-    /// The microphone stays open after a request that was said, for this many seconds.
+    /// The microphone stays open after a request, until it is closed or nothing was said for this many seconds. 0 is no limit.
     pub follow_up: bool,
     pub follow_up_seconds: u64,
+    /// Called, it opens to write rather than to listen.
+    pub opens_typing: bool,
+    pub pace: Pace,
+    /// What the person wants it to know each time.
+    pub instructions: String,
     pub lower_sound: bool,
     pub keep_voice: bool,
     /// Names the recognizer gets wrong.
@@ -277,7 +302,10 @@ impl Default for Config {
             language: "tr".into(),
             speech_language: String::new(),
             follow_up: true,
-            follow_up_seconds: 60,
+            follow_up_seconds: 0,
+            opens_typing: false,
+            pace: Pace::Balanced,
+            instructions: String::new(),
             lower_sound: true,
             keep_voice: false,
             words: String::new(),
@@ -317,7 +345,7 @@ impl Config {
             cfg.safety = SafetyMode::AskRisky;
             cfg.asks_before.clear();
         }
-        cfg.follow_up_seconds = cfg.follow_up_seconds.clamp(10, 300);
+        cfg.follow_up_seconds = cfg.follow_up_seconds.min(3600);
         // Left empty, a program takes its own.
         if cfg.model.trim().is_empty() && !cfg.provider.is_program() {
             cfg.model = DEFAULT_MODEL.into();
@@ -347,6 +375,11 @@ impl Config {
 
     pub fn names(&self) -> Vec<String> {
         self.wake_names.split(',').map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()).collect()
+    }
+
+    /// Its name is one of the words the recognizer would write wrong.
+    pub fn expected_words(&self) -> String {
+        [self.wake_names.trim(), self.words.trim()].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(", ")
     }
 
     pub fn save(&self) -> Result<(), String> {

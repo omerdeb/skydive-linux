@@ -210,6 +210,9 @@ impl Out {
     }
 }
 
+/// Of 40 ms: the person has finished. What comes after a longer pause changes the request that already began.
+const QUIET_CHUNKS: usize = 19;
+
 /// How the recognizer listens, as chosen in Settings.
 #[derive(Clone, Default)]
 pub struct Speech {
@@ -423,8 +426,7 @@ pub fn listen(ear: Ear, out: Out, work: Sender<VoiceChunk>) {
                     } else {
                         quiet_chunks += 1;
                     }
-                    // End-of-speech after ~1.1 s of silence (27 * 40 ms).
-                    if quiet_chunks >= 27 {
+                    if quiet_chunks >= QUIET_CHUNKS {
                         break;
                     }
                     // Live draft preview only after 2.0 s so short commands stay contention-free.
@@ -446,7 +448,7 @@ pub fn listen(ear: Ear, out: Out, work: Sender<VoiceChunk>) {
             if cancel.load(Ordering::Relaxed) {
                 return;
             }
-            let is_long = audio.len() as f64 / SAMPLE_RATE as f64 > longest.as_secs_f64() + 1.1;
+            let is_long = audio.len() as f64 / SAMPLE_RATE as f64 > longest.as_secs_f64() + QUIET_CHUNKS as f64 * 0.04;
             // Stopped by hand, what there is counts, however short.
             if is_long || !(speech_started || stop.load(Ordering::Relaxed)) {
                 return out.send(VoiceEvent::Silence(id));
