@@ -617,6 +617,11 @@ impl App {
         self.open_ear(ear);
     }
 
+    fn can_listen_on(&self) -> bool {
+        let m = self.model.borrow();
+        m.open && !m.muted && m.until.is_none_or(|u| u > Instant::now() + Duration::from_millis(500))
+    }
+
     /// Nothing was said for this long.
     fn listen_on_or_close(self: &Rc<Self>, hint: &str) {
         let (open, until) = { let m = self.model.borrow(); (m.open, m.until) };
@@ -667,8 +672,8 @@ impl App {
 
     fn open_ear(self: &Rc<Self>, ear: Ear) {
         self.end_voice();
-        let is_called = matches!(ear, Ear::Request | Ear::Test);
-        if is_called {
+        let is_called = matches!(ear, Ear::Request | Ear::Next | Ear::Test);
+        if matches!(ear, Ear::Request | Ear::Test) {
             self.tts.stop();
         }
         let status = self.say("Dinliyorum. Konuşun veya yazın.", "Listening. Speak or type.");
@@ -679,7 +684,7 @@ impl App {
             m.drop_voice = Arc::default();
             m.ear = ear;
             m.listening = matches!(ear, Ear::Request | Ear::Next);
-            if ear == Ear::Request {
+            if matches!(ear, Ear::Request | Ear::Next) {
                 m.status = status;
             }
             let seconds = Duration::from_secs;
@@ -768,13 +773,17 @@ impl App {
                 let (bar, answers) = (self.model.borrow().bar, self.model.borrow().waiting == Waiting::Answer);
                 match ear {
                     // It leaves, so that the program of the person is in front. What was typed would have closed the microphone.
-                    Ear::Request if bar && !answers => {
-                        self.model.borrow_mut().bar = false;
-                        let title = self.say("Dinliyorum", "Listening");
-                        self.pill(State::Listening, title, String::new());
-                        self.leave_bar();
+                    Ear::Request | Ear::Next => {
+                        if bar && !answers {
+                            self.model.borrow_mut().bar = false;
+                            let title = self.say("Dinliyorum", "Listening");
+                            self.pill(State::Listening, title, String::new());
+                            self.leave_bar();
+                        }
+                        if ear == Ear::Next {
+                            self.lower_sound();
+                        }
                     }
-                    Ear::Next => self.lower_sound(),
                     _ => {}
                 }
             }
@@ -819,7 +828,13 @@ impl App {
                             self.pill(State::Thinking, text, String::new());
                         }
                     }
-                    Ear::Next | Ear::Test => {}
+                    Ear::Next => {
+                        if self.can_listen_on() {
+                            self.model.borrow_mut().late.insert(id, ear);
+                            self.listen_on(ear);
+                        }
+                    }
+                    Ear::Test => {}
                 }
             }
             VoiceEvent::Done { id, transcript, wav_bytes } => {
@@ -903,16 +918,44 @@ impl App {
                 None => {}
             },
             Ear::Next => {
+                if !self.model.borrow().open || self.model.borrow().running {
+                    return;
+                }
+                let keeps_listening = { let m = self.model.borrow(); m.listening && m.ear == Ear::Next };
                 let is_ours = after_name.is_some() || !sound::is_playing();
                 if hearing::said(&rest).is_some_and(|s| s != Said::Yes) {
                     self.close();
                 } else if hearing::is_noise(&rest) {
-                    self.listen_on_or_close("");
+                    if keeps_listening {
+                        let cleared = {
+                            let mut m = self.model.borrow_mut();
+                            match &mut m.pill {
+                                Some((State::Listening, _, detail)) if !detail.is_empty() => {
+                                    detail.clear();
+                                    true
+                                }
+                                _ => false,
+                            }
+                        };
+                        if cleared {
+                            self.draw();
+                        }
+                    } else {
+                        self.listen_on_or_close("");
+                    }
                 } else if is_ours {
-                    self.submit(rest, By::Next);
+                    let by = if after_name.is_some() { By::Voice } else { By::Next };
+                    self.submit(rest, by);
                 } else {
                     let hint = self.say("Ses çalarken önce “Skydive” deyin", "While sound is playing, say “Skydive” first");
-                    self.listen_on_or_close(&hint);
+                    if keeps_listening {
+                        if !self.model.borrow().bar {
+                            let title = self.say("Dinliyorum", "Listening");
+                            self.pill(State::Listening, title, hint);
+                        }
+                    } else {
+                        self.listen_on_or_close(&hint);
+                    }
                 }
             }
             Ear::Order => {
@@ -1395,7 +1438,10 @@ impl App {
                     self.end_voice();
                     self.draw();
                 } else if hears() {
-                    (self.model.borrow_mut().open, self.model.borrow_mut().muted) = (true, false);
+                    {
+                        let mut m = self.model.borrow_mut();
+                        (m.open, m.muted, m.asked) = (true, false, false);
+                    }
                     self.renew();
                     self.listen("");
                 } else {
