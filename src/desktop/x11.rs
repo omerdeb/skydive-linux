@@ -13,6 +13,11 @@ pub struct X11Driver {
     height: u32,
 }
 
+/// Waits until the server did it: what is only sent can be lost when the connection closes, and a button would stay down.
+fn done(conn: &RustConnection) -> Result<(), String> {
+    conn.get_input_focus().map_err(|e| e.to_string())?.reply().map(drop).map_err(|e| e.to_string())
+}
+
 impl X11Driver {
     pub fn connect() -> Result<Self, String> {
         let (conn, screen_num) =
@@ -92,7 +97,7 @@ impl X11Driver {
             y.round() as i16,
         )
         .map_err(|e| e.to_string())?;
-        conn.flush().map_err(|e| e.to_string())
+        done(&conn)
     }
 
     pub fn click(&self, nx: f64, ny: f64, button: &str, double: bool) -> Result<(), String> {
@@ -103,11 +108,11 @@ impl X11Driver {
         for i in 0..times {
             conn.xtest_fake_input(x11rb::protocol::xproto::BUTTON_PRESS_EVENT, b, 0, x11rb::NONE, 0, 0, 0)
                 .map_err(|e| e.to_string())?;
-            conn.flush().map_err(|e| e.to_string())?;
+            done(&conn)?;
             std::thread::sleep(std::time::Duration::from_millis(25));
             conn.xtest_fake_input(x11rb::protocol::xproto::BUTTON_RELEASE_EVENT, b, 0, x11rb::NONE, 0, 0, 0)
                 .map_err(|e| e.to_string())?;
-            conn.flush().map_err(|e| e.to_string())?;
+            done(&conn)?;
             if i + 1 < times {
                 std::thread::sleep(std::time::Duration::from_millis(55));
             }
