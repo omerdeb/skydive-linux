@@ -413,8 +413,11 @@ fn is_ours(call: &Value) -> bool {
 
 fn this_program() -> Result<String, String> {
     if cfg!(test) {
-        // The tests are in `deps`, next to it.
+        // Check ancestor directories so both `deps/` and `build/<pkg>/<hash>/out/` layouts find the built binary.
         let tests = std::env::current_exe().map_err(|e| e.to_string())?;
+        if let Some(bin) = tests.ancestors().skip(1).map(|d| d.join("skydive-linux")).find(|p| p.is_file()) {
+            return Ok(bin.display().to_string());
+        }
         return Ok(tests.with_file_name("../skydive-linux").display().to_string());
     }
     std::env::current_exe().map(|p| p.display().to_string()).map_err(|e| e.to_string())
