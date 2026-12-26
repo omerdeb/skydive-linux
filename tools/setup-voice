@@ -13,6 +13,7 @@ if ! echo "$sha  .runtime/$model" | sha256sum -c --status 2>/dev/null; then
 fi
 git clone --branch v1.8.2 --depth 1 https://github.com/ggml-org/whisper.cpp.git "$tmp/src"
 test "$(git -C "$tmp/src" rev-parse HEAD)" = 4979e04f5dcaccb36057e059bbaed8a2f5288315
-cmake -S "$tmp/src" -B "$tmp/b" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_VULKAN=ON -DWHISPER_BUILD_TESTS=OFF
+map="-ffile-prefix-map=$tmp/src=whisper.cpp -ffile-prefix-map=$tmp/b=build"
+cmake -S "$tmp/src" -B "$tmp/b" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_VULKAN=ON -DWHISPER_BUILD_TESTS=OFF -DCMAKE_C_FLAGS="$map" -DCMAKE_CXX_FLAGS="$map"
 cmake --build "$tmp/b" --target whisper -j "${JOBS:-3}"
 cp "$tmp/b/src/libwhisper.a" "$tmp/b"/ggml/src/libggml*.a "$tmp/b/ggml/src/ggml-vulkan/libggml-vulkan.a" build/whisper/
