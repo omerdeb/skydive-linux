@@ -20,11 +20,46 @@ ROOT = Path(__file__).resolve().parent.parent
 FPS = 60
 DURATION = 24.0
 FRAMES = int(FPS * DURATION)
-PREVIEW_TIMES = [1.2, 4.4, 6.2, 9.2, 11.2, 13.8, 15.6, 17.3, 19.6, 22.5]
+PREVIEW_TIMES = [1.2, 3.6, 5.5, 7.8, 9.2, 10.8, 13.8, 15.4, 17.3, 19.6, 22.5]
+
+SYSTEM_ICONS = {
+    "files": [
+        Path("/usr/share/icons/breeze/apps/48/system-file-manager.svg"),
+        Path("/usr/share/icons/breeze/apps/64/system-file-manager.svg"),
+    ],
+    "firefox": [
+        Path("/usr/share/icons/hicolor/128x128/apps/firefox-esr.png"),
+        Path("/usr/share/icons/hicolor/128x128/apps/firefox.png"),
+        Path("/usr/share/icons/breeze/apps/48/internet-web-browser.svg"),
+    ],
+    "mail": [
+        Path("/usr/share/icons/breeze/apps/48/kmail.svg"),
+        Path("/usr/share/icons/breeze/apps/48/mail-client.svg"),
+    ],
+    "calc": [
+        Path("/usr/share/icons/breeze/apps/48/kcalc.svg"),
+        Path("/usr/share/icons/breeze/apps/48/accessories-calculator.svg"),
+    ],
+    "term": [
+        Path("/usr/share/icons/breeze/apps/48/utilities-terminal.svg"),
+        Path("/usr/share/icons/breeze-dark/apps/48/utilities-terminal.svg"),
+    ],
+    "settings": [
+        Path("/usr/share/icons/breeze/apps/48/systemsettings.svg"),
+    ],
+}
 
 
 def data_uri(path: Path) -> str:
-    return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+    mime = "image/svg+xml" if path.suffix.lower() == ".svg" else "image/png"
+    return f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+
+
+def icon_data_uri(candidates: list[Path]) -> str:
+    for path in candidates:
+        if path.exists():
+            return data_uri(path)
+    raise FileNotFoundError(f"none of the icon candidates exist: {[str(p) for p in candidates]}")
 
 
 def make_sky(out_path: Path, width: int, height: int) -> None:
@@ -34,7 +69,16 @@ def make_sky(out_path: Path, width: int, height: int) -> None:
     )
 
 
-def render_variant(playwright, sky_path: Path, width: int, height: int, vertical: bool, out_mp4: Path, preview_dir: Path | None) -> None:
+def render_variant(
+    playwright,
+    sky_path: Path,
+    width: int,
+    height: int,
+    vertical: bool,
+    out_mp4: Path,
+    preview_dir: Path | None,
+    audio_path: Path | None = None,
+) -> None:
     tag = "9x16" if vertical else "16x9"
     assets = {
         "icon": data_uri(ROOT / "assets" / "icon.png"),
@@ -42,6 +86,7 @@ def render_variant(playwright, sky_path: Path, width: int, height: int, vertical
         "dart": data_uri(ROOT / "assets" / "dart.png"),
         "pointer": data_uri(ROOT / "assets" / "pointer.png"),
         "sky": data_uri(sky_path),
+        "icons": {name: icon_data_uri(paths) for name, paths in SYSTEM_ICONS.items()},
     }
     browser = playwright.chromium.launch(
         executable_path="/usr/bin/chromium",
@@ -78,13 +123,21 @@ def render_variant(playwright, sky_path: Path, width: int, height: int, vertical
                 "nice", "-n", "19",
                 "ffmpeg", "-y", "-loglevel", "error",
                 "-f", "image2pipe", "-vcodec", "mjpeg", "-framerate", str(FPS), "-i", "-",
+            ]
+            if audio_path is not None:
+                cmd += ["-i", str(audio_path)]
+            cmd += [
                 "-vf", "scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p",
                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-color_range", "tv",
                 "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
                 "-crf", str(crf),
-                "-preset", "medium", "-movflags", "+faststart", "-an",
-                str(out_mp4),
+                "-preset", "medium", "-movflags", "+faststart",
             ]
+            if audio_path is not None:
+                cmd += ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest"]
+            else:
+                cmd += ["-an"]
+            cmd.append(str(out_mp4))
             proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
             try:
                 assert proc.stdin is not None
@@ -121,7 +174,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Render Skydive Linux demo videos.")
     parser.add_argument("--preview", type=Path, help="Write keyframe PNGs to OUT_DIR instead of MP4.")
     parser.add_argument("--only", choices=["16x9", "9x16"], help="Render only one aspect ratio.")
+    parser.add_argument("--audio", type=Path, help="Optional audio file (WAV/M4A) to mux into the output MP4s.")
     args = parser.parse_args()
+
+    audio_path = args.audio.resolve() if args.audio is not None else None
+    if audio_path is not None and not audio_path.exists():
+        raise FileNotFoundError(f"audio file not found: {audio_path}")
 
     os.environ.setdefault("QT_LOGGING_RULES", "*.debug=false")
     targets = []
@@ -136,7 +194,7 @@ def main() -> None:
             for w, h, vertical, out_mp4 in targets:
                 sky = tmp_dir / f"sky-{w}x{h}.png"
                 make_sky(sky, w, h)
-                render_variant(p, sky, w, h, vertical, out_mp4, args.preview)
+                render_variant(p, sky, w, h, vertical, out_mp4, args.preview, audio_path)
 
 
 if __name__ == "__main__":

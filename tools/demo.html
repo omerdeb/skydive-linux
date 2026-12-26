@@ -119,31 +119,39 @@
     border-bottom: 1px solid rgba(255, 255, 255, 0.65);
     font-size: 13px; font-weight: 600; color: rgba(15, 23, 42, 0.85);
   }
-  .topbar-right { display: flex; align-items: center; gap: 14px; font-variant-numeric: tabular-nums; }
+  .topbar-left { display: flex; align-items: center; gap: 8px; }
+  .topbar-left svg { width: 14px; height: 14px; fill: currentColor; opacity: 0.78; }
+  .topbar-right { display: flex; align-items: center; gap: 13px; font-variant-numeric: tabular-nums; }
   .topbar-right svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  #tray-icon { width: 16px; height: 16px; display: block; border-radius: 4px; }
 
   /* Subtle floating dock */
   #dock {
-    position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 5;
-    height: 54px; padding: 0 12px; border-radius: 18px;
-    display: flex; align-items: center; gap: 10px;
+    position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 5;
+    height: 60px; padding: 0 14px; border-radius: 20px;
+    display: flex; align-items: center; gap: 11px;
     background: rgba(248, 250, 255, 0.58);
     backdrop-filter: blur(24px) saturate(140%); -webkit-backdrop-filter: blur(24px) saturate(140%);
-    border: 1px solid rgba(255, 255, 255, 0.72);
-    box-shadow: 0 10px 28px rgba(15, 35, 75, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.74);
+    box-shadow: 0 12px 32px rgba(15, 35, 75, 0.16);
   }
   .dock-item {
-    width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center;
-    background: rgba(255, 255, 255, 0.78);
-    border: 1px solid rgba(15, 23, 42, 0.08);
-    color: #1e293b;
+    position: relative; width: 40px; height: 40px;
+    display: flex; align-items: center; justify-content: center;
   }
-  .dock-item.mail { background: #1d74f5; color: #fff; border-color: transparent; }
-  .dock-item.calc { background: #334155; color: #fff; border-color: transparent; }
-  .dock-item.term { background: #111827; color: #fff; border-color: transparent; }
-  .dock-item.skydive { padding: 0; overflow: hidden; background: transparent; border: 0; }
-  .dock-item.skydive img { width: 38px; height: 38px; display: block; }
-  .dock-item svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .dock-item img {
+    width: 40px; height: 40px; display: block; object-fit: contain;
+    filter: drop-shadow(0 3px 6px rgba(15, 25, 50, 0.22));
+  }
+  .dock-dot {
+    position: absolute; bottom: -6px; left: 50%; transform: translateX(-50%);
+    width: 4px; height: 4px; border-radius: 50%;
+    background: rgba(15, 23, 42, 0.78); opacity: 0;
+  }
+  .dock-sep {
+    width: 1px; height: 28px; margin: 0 1px;
+    background: rgba(15, 23, 42, 0.14); border-radius: 1px;
+  }
 
   /* Realistic Mail App Window */
   #mail-win {
@@ -155,13 +163,20 @@
     color: #141820;
   }
   .win-head {
-    height: 44px; flex: none; padding: 0 16px;
+    height: 44px; flex: none; padding: 0 14px 0 15px;
     display: flex; align-items: center; justify-content: space-between;
     background: #f3f5f8; border-bottom: 1px solid rgba(15, 23, 42, 0.07);
     font-size: 13.5px; font-weight: 600; color: #334155;
   }
-  .win-dots { display: flex; gap: 7px; }
-  .win-dots i { width: 11px; height: 11px; border-radius: 50%; background: #d6dbe3; display: block; }
+  .win-title { display: flex; align-items: center; gap: 9px; }
+  .win-title img { width: 18px; height: 18px; display: block; object-fit: contain; }
+  .win-controls { display: flex; align-items: center; gap: 8px; }
+  .win-btn {
+    width: 22px; height: 22px; border-radius: 11px;
+    display: grid; place-items: center; color: #475569;
+  }
+  .win-btn.close { background: rgba(15, 23, 42, 0.08); color: #1e293b; }
+  .win-btn svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .mail-body { display: grid; grid-template-columns: 240px 1fr; flex: 1; min-height: 0; }
   .vertical .mail-body { grid-template-columns: 1fr; }
   .mail-list {
@@ -187,6 +202,17 @@
   .mail-subject { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; color: #0f172a; }
   .mail-msg { font-size: 14.5px; line-height: 1.55; color: #334155; }
   .mail-time { font-size: 12.5px; color: #64748b; font-variant-numeric: tabular-nums; }
+  .mail-sent-reply {
+    align-self: flex-end; max-width: 78%;
+    border-radius: 14px 14px 4px 14px;
+    background: #eef5ff; border: 1px solid rgba(10, 108, 240, 0.16);
+    padding: 0 15px; max-height: 0; opacity: 0; overflow: hidden;
+    font-size: 14px; line-height: 1.45; color: #0f172a;
+    transform-origin: 100% 100%;
+  }
+  .mail-sent-reply small {
+    display: block; font-size: 11.5px; font-weight: 600; color: #0a6cf0; margin-bottom: 2px;
+  }
   .mail-composer {
     margin-top: auto; border: 1.5px solid #cbd5e1; border-radius: 12px;
     padding: 13px 14px; background: #fff; min-height: 92px;
@@ -312,7 +338,7 @@
   }
   #sd-stop i { width: 7.5px; height: 7.5px; border-radius: 1.8px; background: #fff; display: block; }
   #sd-ask {
-    top: 58px; width: 392px; border-radius: 26px; padding: 24px 16px 16px;
+    top: 56px; width: 392px; border-radius: 26px; padding: 20px 16px 14px;
     text-align: center; z-index: 2; will-change: transform, opacity;
   }
   #ask-title { font-size: 16px; font-weight: 650; }
@@ -334,7 +360,7 @@
     will-change: transform, opacity;
   }
   #sd-transcript { top: 99px; }
-  #sd-reply { top: 62px; }
+  #sd-reply { top: 78px; }
 
   /* Hand-drawn Red Sketch + Guide Label + Black Pointer */
   #sketch-svg {
@@ -418,8 +444,12 @@
 
         <!-- Plasma Top Panel -->
         <div id="topbar">
-          <span>Desktop</span>
+          <div class="topbar-left">
+            <svg viewBox="0 0 16 16"><circle cx="4" cy="4" r="1.5"/><circle cx="8" cy="4" r="1.5"/><circle cx="12" cy="4" r="1.5"/><circle cx="4" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="12" cy="8" r="1.5"/><circle cx="4" cy="12" r="1.5"/><circle cx="8" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/></svg>
+            <span>Desktop</span>
+          </div>
           <div class="topbar-right">
+            <img id="tray-icon" alt="">
             <svg viewBox="0 0 24 24"><path d="M5 12.5a11 11 0 0 1 14 0M8.5 16a6 6 0 0 1 7 0M12 19h.01"/></svg>
             <svg viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 6a9 9 0 0 1 0 12"/></svg>
             <span>10:02</span>
@@ -429,8 +459,12 @@
         <!-- Mail Window -->
         <div id="mail-win">
           <div class="win-head">
-            <span>Mail</span>
-            <div class="win-dots"><i></i><i></i><i></i></div>
+            <div class="win-title"><img id="mail-win-icon" alt=""><span>Mail</span></div>
+            <div class="win-controls">
+              <div class="win-btn"><svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></div>
+              <div class="win-btn"><svg viewBox="0 0 24 24"><path d="M7 14l5-5 5 5"/></svg></div>
+              <div class="win-btn close"><svg viewBox="0 0 24 24"><path d="M8 8l8 8M16 8l-8 8"/></svg></div>
+            </div>
           </div>
           <div class="mail-body">
             <div class="mail-list">
@@ -461,6 +495,7 @@
               <div id="sent-badge"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg>Sent</div>
               <div class="mail-subject">Design sync</div>
               <div class="mail-msg">Hey — does tomorrow at 10:00 work to walk through the updated layout and approve the release assets?</div>
+              <div id="sent-reply" class="mail-sent-reply"><small>You &middot; 10:02</small>Tomorrow at 10:00 works great — see you then.</div>
               <div id="reply-box" class="mail-composer">
                 <div id="reply-content"><span id="reply-placeholder">Write a reply…</span><span id="reply-text"></span><span id="reply-caret" class="caret" style="opacity:0"></span></div>
                 <div class="composer-foot">
@@ -474,13 +509,20 @@
 
         <!-- Calculator Window (Guide Mode) -->
         <div id="calc-win">
-          <div class="win-head"><span>Calculator</span><div class="win-dots"><i></i><i></i><i></i></div></div>
+          <div class="win-head">
+            <div class="win-title"><img id="calc-win-icon" alt=""><span>Calculator</span></div>
+            <div class="win-controls">
+              <div class="win-btn"><svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></div>
+              <div class="win-btn"><svg viewBox="0 0 24 24"><path d="M7 14l5-5 5 5"/></svg></div>
+              <div class="win-btn close"><svg viewBox="0 0 24 24"><path d="M8 8l8 8M16 8l-8 8"/></svg></div>
+            </div>
+          </div>
           <div class="calc-display">1,240</div>
           <div class="calc-grid">
-            <div class="calc-key op">%</div><div class="calc-key op">&divide;</div><div class="calc-key op">&times;</div><div class="calc-key op">&minus;</div>
+            <div class="calc-key op">C</div><div class="calc-key op">&divide;</div><div class="calc-key op">&times;</div><div class="calc-key op">&minus;</div>
             <div class="calc-key">7</div><div class="calc-key">8</div><div class="calc-key">9</div><div class="calc-key op">+</div>
-            <div class="calc-key">4</div><div class="calc-key">5</div><div id="calc-key-6" class="calc-key">6</div><div class="calc-key eq">=</div>
-            <div class="calc-key">1</div><div class="calc-key">2</div><div class="calc-key">3</div><div class="calc-key">0</div>
+            <div class="calc-key">4</div><div class="calc-key">5</div><div class="calc-key">6</div><div class="calc-key op">%</div>
+            <div class="calc-key">1</div><div class="calc-key">2</div><div class="calc-key">3</div><div id="calc-key-eq" class="calc-key eq">=</div>
           </div>
         </div>
 
@@ -518,11 +560,14 @@
 
         <!-- Plasma Dock -->
         <div id="dock">
-          <div class="dock-item"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></div>
-          <div class="dock-item mail"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg></div>
-          <div class="dock-item calc"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/></svg></div>
-          <div class="dock-item term"><svg viewBox="0 0 24 24"><path d="M5 7l5 5-5 5M12 17h7"/></svg></div>
-          <div class="dock-item skydive"><img id="dock-icon" alt=""></div>
+          <div class="dock-item"><img id="dock-files" alt=""></div>
+          <div class="dock-item"><img id="dock-firefox" alt=""></div>
+          <div class="dock-item"><img id="dock-mail" alt=""><span id="dock-dot-mail" class="dock-dot"></span></div>
+          <div class="dock-item"><img id="dock-calc" alt=""><span id="dock-dot-calc" class="dock-dot"></span></div>
+          <div class="dock-item"><img id="dock-term" alt=""></div>
+          <div class="dock-item"><img id="dock-settings" alt=""></div>
+          <div class="dock-sep"></div>
+          <div class="dock-item"><img id="dock-icon" alt=""><span id="dock-dot-skydive" class="dock-dot"></span></div>
         </div>
 
         <!-- Skydive Cloud, Blurred Glass Pill, Confirmation, Black Replies -->
@@ -659,6 +704,15 @@ window.initDemo = function(assets, width, height, vertical) {
   $('outro-sheen').style.webkitMaskImage = `url(${assets.icon})`;
   $('outro-sheen').style.maskImage = `url(${assets.icon})`;
   $('dock-icon').src = assets.icon;
+  $('tray-icon').src = assets.icon;
+  $('dock-files').src = assets.icons.files;
+  $('dock-firefox').src = assets.icons.firefox;
+  $('dock-mail').src = assets.icons.mail;
+  $('dock-calc').src = assets.icons.calc;
+  $('dock-term').src = assets.icons.term;
+  $('dock-settings').src = assets.icons.settings;
+  $('mail-win-icon').src = assets.icons.mail;
+  $('calc-win-icon').src = assets.icons.calc;
   $('sd-cloud').src = assets.cloud;
   $('sd-dart').src = assets.dart;
   $('agent-pointer').src = assets.pointer;
@@ -684,7 +738,7 @@ window.initDemo = function(assets, width, height, vertical) {
     Object.assign($('keycaps').style, { left: '50%', transform: 'translateX(-50%)', top: '1508px' });
     Object.assign($('progress-track').style, { width: '320px', bottom: '128px' });
   } else {
-    DW = 1480; DH = 810; DLEFT = (W - DW) / 2; DTOP = 166;
+    DW = 1480; DH = 790; DLEFT = (W - DW) / 2; DTOP = 142;
     Object.assign($('intro-icon').style, { width: '196px', height: '196px', marginBottom: '30px' });
     Object.assign($('intro-title').style, { fontSize: '88px', marginBottom: '14px' });
     Object.assign($('intro-sub').style, { fontSize: '29px' });
@@ -692,15 +746,15 @@ window.initDemo = function(assets, width, height, vertical) {
     Object.assign($('outro-title').style, { fontSize: '84px', marginBottom: '14px' });
     Object.assign($('outro-sub').style, { fontSize: '26px', marginBottom: '28px' });
 
-    Object.assign($('caption-wrap').style, { left: '0', right: '0', top: '34px' });
+    Object.assign($('caption-wrap').style, { left: '0', right: '0', top: '24px' });
     Object.assign($('cap-title').style, { fontSize: '36px', marginBottom: '3px' });
     Object.assign($('cap-sub').style, { fontSize: '19px' });
 
-    Object.assign($('mail-win').style, { left: '210px', top: '154px', width: '1060px', height: '554px' });
-    Object.assign($('calc-win').style, { left: '490px', top: '156px', width: '500px', height: '528px' });
-    Object.assign($('settings-win').style, { left: '285px', top: '98px', width: '910px', height: '590px' });
-    Object.assign($('keycaps').style, { left: '50%', transform: 'translateX(-50%)', bottom: '62px' });
-    Object.assign($('progress-track').style, { width: '360px', bottom: '28px' });
+    Object.assign($('mail-win').style, { left: '210px', top: '158px', width: '1060px', height: '536px' });
+    Object.assign($('calc-win').style, { left: '490px', top: '146px', width: '500px', height: '526px' });
+    Object.assign($('settings-win').style, { left: '285px', top: '96px', width: '910px', height: '586px' });
+    Object.assign($('keycaps').style, { left: '50%', transform: 'translateX(-50%)', bottom: '56px' });
+    Object.assign($('progress-track').style, { width: '360px', bottom: '22px' });
   }
 
   Object.assign($('desk-outer').style, { left: `${DLEFT}px`, top: `${DTOP}px`, width: `${DW}px`, height: `${DH}px` });
@@ -713,12 +767,12 @@ window.initDemo = function(assets, width, height, vertical) {
     reply: measureRect($('reply-box')),
     send: measureRect($('send-btn')),
     confirm: measureRect($('ask-confirm')),
-    calc6: measureRect($('calc-key-6')),
+    calcTarget: measureRect($('calc-key-eq')),
     paceFast: measureRect($('radio-fast')),
   };
   RECTS.replyPath = sketchPathD(RECTS.reply.x, RECTS.reply.y, RECTS.reply.w, RECTS.reply.h);
   RECTS.sendPath = sketchPathD(RECTS.send.x, RECTS.send.y, RECTS.send.w, RECTS.send.h);
-  RECTS.calc6Path = sketchPathD(RECTS.calc6.x, RECTS.calc6.y, RECTS.calc6.w, RECTS.calc6.h);
+  RECTS.calcTargetPath = sketchPathD(RECTS.calcTarget.x, RECTS.calcTarget.y, RECTS.calcTarget.w, RECTS.calcTarget.h);
   window.__DEMO_READY = true;
   window.renderFrame(0);
 };
@@ -810,7 +864,7 @@ window.renderFrame = function(t) {
   const cap =
     setCaption(t, 3.35, 7.25, "Speak naturally.", "Whisper runs locally on your GPU.") ||
     setCaption(t, 7.50, 12.05, "Your mouse stays yours.", "Presses buttons through AT-SPI first.") ||
-    setCaption(t, 12.35, 16.25, "Asks before anything irreversible.", "Confirm by click or voice — cancel anytime.") ||
+    setCaption(t, 12.35, 16.35, "Asks before anything irreversible.", "Confirm by click or voice — cancel anytime.") ||
     setCaption(t, 16.45, 18.20, "Do it, show me, or preview.", "Hand-drawn guidance when you want to learn.") ||
     setCaption(t, 18.40, 20.45, "Your pace. Your rules.", "Subscriptions, API keys, Ollama & MCP.");
   if (cap) {
@@ -824,39 +878,41 @@ window.renderFrame = function(t) {
 
   // --- Screen Studio Camera Choreography ---
   let camS = 1.0, camX = DW / 2, camY = DH / 2;
-  const zListen = easeInOutCubic(prog(t, 3.85, 4.60));
   const zReply = easeInOutCubic(prog(t, 7.35, 8.20));
   const zSend = easeInOutCubic(prog(t, 9.75, 10.35));
   const zConfirm = easeInOutCubic(prog(t, 12.15, 12.90));
-  const zGuide = easeInOutCubic(prog(t, 16.25, 16.90));
-  const zSettings = easeInOutCubic(prog(t, 18.10, 18.80));
 
-  if (t < 7.35) {
-    camS = lerp(1.0, VERT ? 1.0 : 1.08, zListen);
+  if (VERT) {
+    camS = 1.0;
     camX = DW / 2;
-    camY = lerp(DH / 2, VERT ? DH / 2 : 340, zListen);
+    camY = DH / 2;
+  } else if (t < 7.35) {
+    camS = 1.0;
+    camX = DW / 2;
+    camY = DH / 2;
   } else if (t < 9.75) {
-    camS = lerp(VERT ? 1.0 : 1.08, VERT ? 1.06 : 1.28, zReply);
-    camX = lerp(DW / 2, RECTS.reply.x + RECTS.reply.w * 0.5, zReply);
-    camY = lerp(VERT ? DH / 2 : 340, RECTS.reply.y + RECTS.reply.h * 0.3, zReply);
-  } else if (t < 12.15) {
-    camS = lerp(VERT ? 1.06 : 1.28, VERT ? 1.12 : 1.34, zSend);
-    camX = lerp(RECTS.reply.x + RECTS.reply.w * 0.5, RECTS.send.x - 90, zSend);
-    camY = lerp(RECTS.reply.y + RECTS.reply.h * 0.3, RECTS.send.y - 16, zSend);
-  } else if (t < 16.25) {
-    camS = lerp(VERT ? 1.12 : 1.34, VERT ? 1.0 : 1.08, zConfirm);
-    camX = lerp(RECTS.send.x - 90, DW / 2, zConfirm);
-    camY = lerp(RECTS.send.y - 16, VERT ? DH / 2 : 320, zConfirm);
-  } else if (t < 18.10) {
-    camS = lerp(VERT ? 1.0 : 1.08, 1.0, zGuide);
+    camS = lerp(1.0, 1.14, zReply);
     camX = DW / 2;
-    camY = lerp(VERT ? DH / 2 : 320, DH / 2, zGuide);
+    camY = lerp(DH / 2, 372, zReply);
+  } else if (t < 12.15) {
+    camS = lerp(1.14, 1.15, zSend);
+    camX = DW / 2;
+    camY = lerp(372, 368, zSend);
+  } else if (t < 16.25) {
+    camS = lerp(1.15, 1.0, zConfirm);
+    camX = DW / 2;
+    camY = lerp(368, DH / 2, zConfirm);
   } else {
     camS = 1.0;
     camX = DW / 2;
     camY = DH / 2;
   }
   setCamera(camS, camX, camY);
+
+  // --- Dock Active App Indicator Dots ---
+  $('dock-dot-mail').style.opacity = (t < 16.35) ? '1' : '0';
+  $('dock-dot-calc').style.opacity = (t >= 16.30 && t < 18.25) ? '1' : '0';
+  $('dock-dot-skydive').style.opacity = (t >= 3.72 && t < 20.55) ? '1' : '0';
 
   // --- Keycaps (Ctrl + Alt + Space) ---
   const kcIn = easeOutCubic(prog(t, 3.20, 3.48));
@@ -910,7 +966,8 @@ window.renderFrame = function(t) {
   // --- Mail Window Composition & AT-SPI Typing ---
   const mailOp = 1 - easeInOutCubic(prog(t, 16.15, 16.50));
   $('mail-win').style.opacity = mailOp.toFixed(3);
-  const typedLen = Math.floor(REPLY_TEXT.length * easeInOutCubic(prog(t, 7.95, 9.45)));
+  const wasSent = t >= 14.98;
+  const typedLen = wasSent ? 0 : Math.floor(REPLY_TEXT.length * easeInOutCubic(prog(t, 7.95, 9.45)));
   const showText = typedLen > 0;
   $('reply-placeholder').style.display = showText ? 'none' : 'inline';
   $('reply-text').textContent = REPLY_TEXT.slice(0, typedLen);
@@ -924,9 +981,15 @@ window.renderFrame = function(t) {
   $('sent-badge').style.opacity = sentBadgeOp.toFixed(3);
   $('sent-badge').style.transform = `scale(${lerp(0.85, 1, sentBadgeOp)})`;
 
+  const sentReplyP = easeOutCubic(prog(t, 14.95, 15.25));
+  $('sent-reply').style.opacity = sentReplyP.toFixed(3);
+  $('sent-reply').style.maxHeight = `${(sentReplyP * 92).toFixed(1)}px`;
+  $('sent-reply').style.padding = `${(sentReplyP * 10).toFixed(1)}px 15px`;
+  $('sent-reply').style.transform = `translateY(${lerp(12, 0, sentReplyP).toFixed(1)}px) scale(${lerp(0.95, 1, sentReplyP).toFixed(3)})`;
+
   // --- Blurred Glass Confirmation Card (Scene 4) ---
   const askIn = spring(t, 12.28, 12, 0.78);
-  const askOut = 1 - easeInOutCubic(prog(t, 14.78, 15.05));
+  const askOut = 1 - easeInOutCubic(prog(t, 14.68, 14.90));
   const askOp = clamp(prog(t, 12.25, 12.48)) * askOut;
   $('sd-ask').style.opacity = askOp.toFixed(3);
   $('sd-ask').style.transform = `translateX(-50%) translateY(${lerp(-14, 0, askIn)}px) scale(${lerp(0.92, 1, askIn) * lerp(0.95, 1, askOut)})`;
@@ -962,7 +1025,7 @@ window.renderFrame = function(t) {
   } else if (t >= 10.25 && t < 12.18) {
     applySketch(RECTS.sendPath, easeInOutCubic(prog(t, 10.28, 10.68)), 1 - easeInOutCubic(prog(t, 11.90, 12.18)));
   } else if (t >= 16.60 && t < 18.25) {
-    applySketch(RECTS.calc6Path, easeInOutCubic(prog(t, 16.65, 17.05)), 1 - easeInOutCubic(prog(t, 18.00, 18.25)));
+    applySketch(RECTS.calcTargetPath, easeInOutCubic(prog(t, 16.65, 17.05)), 1 - easeInOutCubic(prog(t, 18.00, 18.25)));
   } else {
     applySketch('', 0, 0);
   }
@@ -970,8 +1033,8 @@ window.renderFrame = function(t) {
   // --- Guide Pill ("Click here") ---
   const gpIn = spring(t, 16.95, 12, 0.72);
   const gpOp = clamp(prog(t, 16.92, 17.10)) * (1 - easeInOutCubic(prog(t, 18.00, 18.22)));
-  $('guide-pill').style.left = `${(RECTS.calc6.x + RECTS.calc6.w / 2).toFixed(1)}px`;
-  $('guide-pill').style.top = `${(RECTS.calc6.y + RECTS.calc6.h + 13).toFixed(1)}px`;
+  $('guide-pill').style.left = `${(RECTS.calcTarget.x + RECTS.calcTarget.w / 2).toFixed(1)}px`;
+  $('guide-pill').style.top = `${(RECTS.calcTarget.y + RECTS.calcTarget.h + 18).toFixed(1)}px`;
   $('guide-pill').style.opacity = gpOp.toFixed(3);
   $('guide-pill').style.transform = `translate(-50%, ${lerp(8, 0, gpIn)}px) scale(${lerp(0.88, 1, gpIn)})`;
 
