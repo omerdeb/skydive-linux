@@ -3,12 +3,27 @@
 use std::{
     path::PathBuf,
     process::{Child, Command, Stdio},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
 };
 
 #[derive(Clone, Default)]
 pub struct TtsPlayer {
     active: Arc<Mutex<Vec<Child>>>,
+    /// Asked to speak, and not heard yet.
+    starting: Arc<AtomicBool>,
+    /// The voice is that of a service, which goes on by itself.
+    is_service: Arc<AtomicBool>,
+}
+
+struct Started(Arc<AtomicBool>);
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Relaxed);
+    }
 }
 
 impl TtsPlayer {
@@ -18,12 +33,20 @@ impl TtsPlayer {
 
     pub fn stop(&self) {
         if let Ok(mut list) = self.active.lock() {
+            list.retain_mut(|c| matches!(c.try_wait(), Ok(None)));
             for child in list.iter_mut() {
                 let _ = child.kill();
                 let _ = child.wait();
             }
+            if self.is_service.swap(false, Ordering::Relaxed) && !list.is_empty() {
+                let _ = Command::new("spd-say").arg("--cancel").status();
+            }
             list.clear();
         }
+    }
+
+    pub fn is_speaking(&self) -> bool {
+        self.starting.load(Ordering::Relaxed) || self.active.lock().is_ok_and(|mut list| list.iter_mut().any(|c| matches!(c.try_wait(), Ok(None))))
     }
 
     pub fn speak(&self, text: &str, lang: &str) {
@@ -39,10 +62,14 @@ impl TtsPlayer {
             "tr"
         };
         let active = self.active.clone();
+        let is_service = self.is_service.clone();
+        self.starting.store(true, Ordering::Relaxed);
+        let starting = Started(self.starting.clone());
 
         std::thread::Builder::new()
             .name("tts-player".into())
             .spawn(move || {
+                let _starting = starting;
                 if let Some((piper_bin, model_path)) = find_piper_voice(lang_code) {
                     if let Ok(mut piper) = Command::new(piper_bin)
                         .args(["--model"])
@@ -82,12 +109,13 @@ impl TtsPlayer {
                 }
                 if glib::find_program_in_path("spd-say").is_some() {
                     if let Ok(child) = Command::new("spd-say")
-                        .args(["-l", lang_code, "--", &msg])
+                        .args(["--wait", "-l", lang_code, "--", &msg])
                         .stdout(Stdio::null())
                         .stderr(Stdio::null())
                         .spawn()
                     {
                         if let Ok(mut list) = active.lock() {
+                            is_service.store(true, Ordering::Relaxed);
                             list.push(child);
                         }
                     }

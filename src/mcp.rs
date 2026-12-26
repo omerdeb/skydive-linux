@@ -108,6 +108,7 @@ pub fn handle_jsonrpc_line(line: &str, desktop: &DesktopController, rt: &tokio::
                         "type_text" => rt.block_on(desktop.type_text(
                             a["text"].as_str().unwrap_or(""),
                             a["app"].as_str().unwrap_or(""),
+                            false,
                         )).map(|_| "Typed.".into()),
                         "press_keys" => {
                             let keys: Vec<String> = a["keys"]

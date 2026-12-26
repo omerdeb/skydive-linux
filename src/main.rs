@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 mod access;
 mod agent;
 #[allow(non_camel_case_types, non_upper_case_globals, dead_code)]
@@ -12,12 +13,14 @@ mod fast;
 mod llm;
 mod media;
 mod mcp;
+mod hearing;
 mod outside;
 mod overlay;
 mod person;
 mod redact;
 mod secrets;
 mod shell;
+mod sound;
 mod theme;
 mod tray;
 mod tts;
@@ -141,7 +144,7 @@ fn run() -> Result<(), String> {
             let lang = config::Config::load().language;
             for f in args {
                 let t = std::time::Instant::now();
-                let s = m.infer(&voice::wav(&f)?, false, &lang)?;
+                let s = m.infer(&voice::wav(&f)?, false, &lang, "")?;
                 println!("{s}");
                 eprintln!("decode {:?}", t.elapsed());
             }

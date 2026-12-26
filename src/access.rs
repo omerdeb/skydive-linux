@@ -37,6 +37,8 @@ unsafe extern "C" {
         ctype: gint,
         error: *mut *mut GError,
     ) -> *mut AtspiRect;
+    fn atspi_component_grab_focus(obj: *mut AtspiComponent, error: *mut *mut GError) -> gboolean;
+    fn atspi_accessible_clear_cache(obj: *mut AtspiAccessible);
     fn atspi_accessible_get_role_name(
         obj: *mut AtspiAccessible,
         error: *mut *mut GError,
@@ -198,7 +200,13 @@ pub fn inspect(pid: i32, title: &str, origin: Option<(i32, i32)>) -> Option<UiTr
     run_inspector(&args)
 }
 
-fn run_inspector(args: &[String]) -> Option<UiTreeSnapshot> {
+/// Presses what `inspect` found, without the mouse of the person.
+pub fn press(pid: i32, title: &str, origin: (i32, i32), element: &UiElement) -> bool {
+    let Ok(element) = serde_json::to_string(element) else { return false };
+    run_inspector(&[pid.to_string(), title.to_owned(), origin.0.to_string(), origin.1.to_string(), element]) == Some(true)
+}
+
+fn run_inspector<T: serde::de::DeserializeOwned>(args: &[String]) -> Option<T> {
     let exe = std::env::current_exe().ok()?;
     let output = Command::new("timeout")
         .args(["3s"])
@@ -219,7 +227,12 @@ pub fn inspect_worker(args: &[String]) {
     let number = |i: usize| args.get(i).and_then(|a| a.parse::<i32>().ok());
     let wanted = number(0).map(|pid| (pid, args.get(1).cloned().unwrap_or_default()));
     let origin = number(2).zip(number(3));
-    if let Some(snap) = unsafe { inspect_tree(wanted, origin) } {
+    let press = args.get(4).and_then(|a| serde_json::from_str::<UiElement>(a).ok());
+    let is_pressing = press.is_some();
+    if let Some((snap, pressed)) = unsafe { inspect_tree(wanted, origin, press) } {
+        if is_pressing {
+            return println!("{pressed}");
+        }
         if let Ok(text) = serde_json::to_string(&snap) {
             println!("{text}");
         }
@@ -234,7 +247,45 @@ unsafe fn read_c_string(p: *const gchar) -> String {
     }
 }
 
-unsafe fn inspect_tree(wanted: Option<(i32, String)>, origin: Option<(i32, i32)>) -> Option<UiTreeSnapshot> {
+/// Presses it as a screen reader would. False when it cannot be, and the mouse has to.
+unsafe fn press_node(node: *mut AtspiAccessible, role: AtspiRole) -> bool {
+    let is_field = role == AtspiRole_ATSPI_ROLE_ENTRY || role == AtspiRole_ATSPI_ROLE_TEXT;
+    if is_field && !atspi_accessible_get_editable_text_iface(node).is_null() {
+        // With words in it, where the mouse puts the caret counts.
+        let text = atspi_accessible_get_text_iface(node);
+        let comp = atspi_accessible_get_component_iface(node);
+        if text.is_null() || comp.is_null() || atspi_text_get_character_count(text, null_mut()) != 0 || atspi_component_grab_focus(comp, null_mut()) == 0 {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(60));
+        atspi_accessible_clear_cache(node);
+        let states = atspi_accessible_get_state_set(node);
+        return !states.is_null() && atspi_state_set_contains(states, AtspiStateType_ATSPI_STATE_FOCUSED) != 0;
+    }
+    let is_pressed = matches!(
+        role,
+        AtspiRole_ATSPI_ROLE_PUSH_BUTTON
+            | AtspiRole_ATSPI_ROLE_TOGGLE_BUTTON
+            | AtspiRole_ATSPI_ROLE_RADIO_BUTTON
+            | AtspiRole_ATSPI_ROLE_CHECK_BOX
+            | AtspiRole_ATSPI_ROLE_LINK
+            | AtspiRole_ATSPI_ROLE_MENU_ITEM
+            | AtspiRole_ATSPI_ROLE_PAGE_TAB
+    );
+    let action = atspi_accessible_get_action_iface(node);
+    if !is_pressed || action.is_null() {
+        return false;
+    }
+    let names: Vec<_> = (0..atspi_action_get_n_actions(action, null_mut()).min(8)).map(|i| read_c_string(atspi_action_get_action_name(action, i, null_mut())).to_lowercase()).collect();
+    let Some(index) = ["press", "click", "activate", "jump", "toggle", "check", "uncheck", "select", "switch"].iter().find_map(|w| names.iter().position(|n| n == w)) else { return false };
+    let mut error: *mut GError = null_mut();
+    let done = atspi_action_do_action(action, index as i32, &mut error) != 0;
+    // A button that opens a question may answer only once that is closed: it was pressed all the same.
+    done || (!error.is_null() && { let why = read_c_string((*error).message).to_lowercase(); why.contains("timeout") || why.contains("timed out") || why.contains("did not receive a reply") })
+}
+
+/// `press`: only that one is looked for, and pressed.
+unsafe fn inspect_tree(wanted: Option<(i32, String)>, origin: Option<(i32, i32)>, press: Option<UiElement>) -> Option<(UiTreeSnapshot, bool)> {
     if atspi_init() != 0 {
         // libatspi returns 0 on fresh init, 1 if already initialized, 2 on failure
     }
@@ -311,6 +362,7 @@ unsafe fn inspect_tree(wanted: Option<(i32, String)>, origin: Option<(i32, i32)>
     };
 
     let mut elements = Vec::new();
+    let mut pressed = false;
     let mut stack = vec![start_node];
     let mut seen = 0usize;
     while let Some(node) = stack.pop() {
@@ -357,7 +409,7 @@ unsafe fn inspect_tree(wanted: Option<(i32, String)>, origin: Option<(i32, i32)>
                     {
                         let role_name =
                             read_c_string(atspi_accessible_get_role_name(node, null_mut()));
-                        elements.push(UiElement {
+                        let element = UiElement {
                             role: role_name,
                             name: name.chars().take(80).collect(),
                             x: rect.x + origin.map_or(0, |o| o.0),
@@ -366,7 +418,15 @@ unsafe fn inspect_tree(wanted: Option<(i32, String)>, origin: Option<(i32, i32)>
                             h: rect.height,
                             secret,
                             focused,
-                        });
+                        };
+                        if let Some(p) = &press {
+                            let is_it = (&p.role, &p.name, p.x, p.y, p.w, p.h) == (&element.role, &element.name, element.x, element.y, element.w, element.h);
+                            if is_it && !secret && atspi_state_set_contains(states, AtspiStateType_ATSPI_STATE_ENABLED) != 0 {
+                                pressed = press_node(node, role);
+                                break;
+                            }
+                        }
+                        elements.push(element);
                     }
                 }
             }
@@ -382,12 +442,7 @@ unsafe fn inspect_tree(wanted: Option<(i32, String)>, origin: Option<(i32, i32)>
         }
     }
 
-    Some(UiTreeSnapshot {
-        others: Vec::new(),
-        app: target_app,
-        window: target_window,
-        elements,
-    })
+    Some((UiTreeSnapshot { others: Vec::new(), app: target_app, window: target_window, elements }, pressed))
 }
 
 pub fn worker() {

@@ -2,7 +2,7 @@
 //! screen, does one thing or a few, and sees what came of it. It stops the moment the person says so or takes the mouse.
 
 use crate::{
-    config::{AgentMode, Config, SafetyMode},
+    config::{AgentMode, Ask, ByVoice, Config, SafetyMode},
     desktop::{kwin::Frame, DesktopController},
     fast::{self, Job},
     llm::{ContentPart, LlmClient, Message, Role, ToolCall, ToolDef},
@@ -42,7 +42,7 @@ pub enum AgentEvent {
     /// What it is doing now, in words.
     Doing { title: String, dry: bool },
     Mark(Option<Mark>),
-    NeedApproval { summary: String, reason: String },
+    NeedApproval { summary: String, reason: String, by_voice: ByVoice },
     NeedAnswer { question: String },
     Reply { text: String },
     Failed { message: String },
@@ -75,9 +75,13 @@ impl Runs {
     }
 }
 
+/// The whole answer to words that were for somebody else.
+pub const NOT_FOR_US: &str = "BANA DEĞİL";
+const OVERHEARD: &str = "[Bu söz, önceki istekten sonra açık kalan mikrofondan duyuldu. Sana söylenmediği belliyse hiçbir araç kullanma ve yalnız “BANA DEĞİL” yaz.]";
+
 #[derive(Debug)]
 pub enum AgentCommand {
-    Start { run: u64, prompt: String, audio_wav: Option<Vec<u8>>, cfg: Box<Config> },
+    Start { run: u64, prompt: String, audio_wav: Option<Vec<u8>>, overheard: bool, cfg: Box<Config> },
     ClearHistory,
     Connect,
     Reset,
@@ -332,47 +336,87 @@ fn transcript(history: &[Message]) -> String {
     format!("[Önceki konuşma]\n{}\n[Şimdiki istek]\n", said[said.len().saturating_sub(12)..].concat())
 }
 
-/// Words that say a thing cannot be taken back, or leaves the computer.
-fn risky_word(text: &str) -> Option<String> {
-    static WORDS: OnceLock<Regex> = OnceLock::new();
+/// Words that say what a step does to the person's things, with what is asked about it.
+fn kind_of(text: &str) -> Option<(Ask, String)> {
+    static WORDS: OnceLock<Vec<(Ask, Regex)>> = OnceLock::new();
     let words = WORDS.get_or_init(|| {
-        Regex::new(
-            r"(?i)\b(sil|siler|silin|sili[nry]\w*|silme\w*|sildi\w*|kaldır\w*|çöpe?\w*|biçimlendir\w*|satın al\w*|öde\w*|sipariş\w*|gönder\w*|yayınla\w*|paylaş\w*|abone ol\w*|şifre\w*|parola\w*|delete\w*|remove\w*|trash|erase\w*|format|pay|payment|purchase\w*|buy|order now|checkout|send|publish\w*|post|tweet|share|submit|subscribe|password\w*|sudo|rm -\w+|unsubscribe|uninstall\w*)\b",
-        )
-        .unwrap()
+        [
+            (Ask::Trash, r"çöpe?\w*|trash|recycle bin"),
+            (Ask::Delete, r"sil|siler|silin|sili[nry]\w*|silme\w*|sildi\w*|kaldır\w*|biçimlendir\w*|delete\w*|remove\w*|erase\w*|format|uninstall\w*|sudo|rm -\w+"),
+            (Ask::Pay, r"satın al\w*|öde\w*|sipariş\w*|pay|payment|purchase\w*|buy|order now|checkout|abone ol\w*|subscribe"),
+            (Ask::Send, r"gönder\w*|yayınla\w*|paylaş\w*|send|publish\w*|post|tweet|share|submit|unsubscribe"),
+            (Ask::Passwords, r"şifre\w*|parola\w*|password\w*|yükleyici\w*|installer"),
+            (Ask::Close, r"kapat\w*|close|quit"),
+        ]
+        .map(|(ask, words)| (ask, Regex::new(&format!(r"(?i)\b({words})\b")).unwrap()))
+        .into()
     });
-    words.find(&text.replace('İ', "i")).map(|m| m.as_str().to_lowercase())
+    let text = text.replace('İ', "i");
+    let found = |(ask, regex): &(Ask, Regex)| regex.find(&text).map(|m| (*ask, m.as_str().to_lowercase()));
+    let (mut ask, word) = words.iter().find_map(found)?;
+    // Emptied, the trash gives nothing back.
+    if ask == Ask::Trash && ["boşalt", "empty", "kalıcı", "permanent"].iter().any(|w| text.to_lowercase().contains(w)) {
+        ask = Ask::Delete;
+    }
+    Some((ask, word))
 }
 
-/// Why the person is asked first. `seen` is what the program itself says is there: a model may describe a button otherwise.
-pub fn is_risky(call: &ToolCall, safety: SafetyMode, seen: &dyn Fn(f64, f64) -> Option<String>) -> Option<String> {
+/// What keys and names of programs do, whatever the model says of them.
+fn kind_of_deed(call: &ToolCall) -> Option<Ask> {
+    match call.name.as_str() {
+        "press_keys" => {
+            let keys: Vec<_> = call.arguments["keys"].as_array()?.iter().filter_map(|k| k.as_str()).map(str::to_lowercase).collect();
+            let has = |k: &str| keys.iter().any(|x| x == k);
+            let (ctrl, shift) = (has("ctrl") || has("control"), has("shift"));
+            match () {
+                _ if shift && (has("delete") || has("del")) => Some(Ask::Delete),
+                _ if ctrl && (has("w") || has("q")) || has("alt") && has("f4") => Some(Ask::Close),
+                _ if ctrl && (has("c") || has("x") || has("v")) => Some(Ask::Copy),
+                _ => None,
+            }
+        }
+        "open_app" => {
+            let name = call.arguments["name"].as_str()?.to_lowercase();
+            let is = |names: &[&str]| names.iter().any(|n| name.contains(n));
+            match () {
+                _ if is(&["keepass", "bitwarden", "1password", "kwallet", "seahorse", "discover", "gdebi", "synaptic"]) => Some(Ask::Passwords),
+                _ if is(&["terminal", "konsole", "alacritty", "kitty", "xterm", "wezterm", "ghostty", "ayarlar", "settings"]) => Some(Ask::System),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Why the person is asked first, and whether they may say yes aloud. `seen` is what the program itself says is there: a model
+/// may describe a button otherwise.
+pub fn is_risky(call: &ToolCall, cfg: &Config, seen: &dyn Fn(f64, f64) -> Option<String>) -> Option<(String, ByVoice)> {
     if matches!(call.name.as_str(), "observe_screen" | "annotate" | "wait" | "ask_user" | "finish" | "move_mouse") {
         return None;
     }
-    if safety == SafetyMode::AskEveryStep {
-        return Some("Her adımda sor ayarı açık.".into());
-    }
+    // What runs is seen before it runs, whatever was chosen.
     if call.name == "run_command" {
-        return Some("Terminal komutu çalıştırılacak.".into());
+        return Some(("Terminal komutu çalıştırılacak.".into(), ByVoice::No));
     }
     if call.name == "batch_actions" {
-        if let Some(reason) = parts(call).iter().find_map(|sub| is_risky(sub, safety, seen)) {
-            return Some(reason);
+        let asked: Vec<_> = parts(call).iter().filter_map(|sub| is_risky(sub, cfg, seen)).collect();
+        if let Some(most) = asked.iter().find(|a| a.1 == ByVoice::No).or(asked.iter().find(|a| a.1 == ByVoice::WithName)).or(asked.first()) {
+            return Some(most.clone());
         }
     }
-    if safety == SafetyMode::Autonomous {
-        return None;
-    }
-    let text = |name: &str| call.arguments[name].as_str().unwrap_or("").to_owned();
-    if let Some(word) = risky_word(&text("description")) {
-        return Some(format!("Geri alınamayabilir: {word}"));
-    }
-    if call.name == "click" {
+    let asks = |ask: Ask| cfg.asks_before.contains(&ask);
+    let words = kind_of(call.arguments["description"].as_str().unwrap_or("")).filter(|k| asks(k.0));
+    let button = || {
         let there = seen(call.arguments["x"].as_f64()?, call.arguments["y"].as_f64()?)?;
         // The text of a whole page is not the name of a button.
-        return (there.chars().count() < 60).then(|| risky_word(&there)).flatten().map(|_| format!("Basılacak düğme: {there}"));
-    }
-    None
+        let ask = (there.chars().count() < 60).then(|| kind_of(&there)).flatten()?.0;
+        asks(ask).then(|| (format!("Basılacak düğme: {there}"), ask.by_voice()))
+    };
+    let named = (call.name == "click").then(button).flatten();
+    let done = kind_of_deed(call).filter(|k| asks(*k)).map(|k| (call_summary(call), k.by_voice()));
+    let told = words.map(|(ask, word)| (format!("Geri alınamayabilir: {word}"), ask.by_voice()));
+    let every = || (cfg.safety == SafetyMode::AskEveryStep).then(|| ("Her adımda sor ayarı açık.".to_owned(), ByVoice::Yes));
+    named.or(told).or(done).or_else(every)
 }
 
 /// What a batch is made of.
@@ -456,6 +500,9 @@ pub struct AgentRuntime {
     active_app: String,
     /// The program of a plan, kept for what is asked next.
     outside: Option<Outside>,
+    /// Said into the microphone that stayed open, maybe to somebody else.
+    overheard: bool,
+    paste: bool,
 }
 
 /// The person stopped it. There is nothing more to say.
@@ -463,7 +510,7 @@ struct Stopped;
 
 impl AgentRuntime {
     pub fn new(desktop: DesktopController, events: UnboundedSender<Told>, words: UnboundedReceiver<Word>, runs: Runs) -> Self {
-        Self { client: LlmClient::new(), desktop, events, words, history: Vec::new(), runs, run: 0, active_app: String::new(), outside: None }
+        Self { client: LlmClient::new(), desktop, events, words, history: Vec::new(), runs, run: 0, active_app: String::new(), outside: None, overheard: false, paste: false }
     }
 
     fn tell(&self, event: AgentEvent) {
@@ -495,7 +542,8 @@ impl AgentRuntime {
                         self.tell(AgentEvent::Failed { message });
                     }
                 }
-                AgentCommand::Start { run, prompt, audio_wav, cfg } => {
+                AgentCommand::Start { run, prompt, audio_wav, overheard, cfg } => {
+                    self.overheard = overheard;
                     // What was said to the last one is not for this one.
                     while self.words.try_recv().is_ok() {}
                     self.run = run;
@@ -526,6 +574,7 @@ impl AgentRuntime {
     }
 
     async fn work(&mut self, prompt: String, audio_wav: Option<Vec<u8>>, cfg: Config) -> Result<(), Stopped> {
+        self.paste = cfg.paste;
         self.tell(AgentEvent::Thinking);
         if let Some(kwin) = self.desktop.kwin() {
             kwin.return_focus().await;
@@ -545,6 +594,7 @@ impl AgentRuntime {
             }
         }
 
+        let prompt = if self.overheard { format!("{prompt}\n\n{OVERHEARD}") } else { prompt };
         if outside::program(&cfg).is_some() {
             return self.through_program(prompt, &cfg).await;
         }
@@ -717,14 +767,14 @@ impl AgentRuntime {
                 || (cfg.mode == AgentMode::Guide && !matches!(call.name.as_str(), "observe_screen" | "annotate" | "wait"));
             let desktop = self.desktop.clone();
             let seen = move |x, y| desktop.element_at(x, y).map(|e| e.name);
-            if let Some(reason) = (!is_dry).then(|| is_risky(&call, cfg.safety, &seen)).flatten() {
+            if let Some((reason, by_voice)) = (!is_dry).then(|| is_risky(&call, cfg, &seen)).flatten() {
                 let summary = match call.name.as_str() {
                     // What runs is what is approved, not how the model puts it.
                     "run_command" => call.arguments["command"].as_str().unwrap_or("").to_owned(),
                     _ => title.clone(),
                 };
                 self.show(&call);
-                self.tell(AgentEvent::NeedApproval { summary, reason });
+                self.tell(AgentEvent::NeedApproval { summary, reason, by_voice });
                 let approved = loop {
                     if let Word::Approve(yes) = self.words.recv().await.ok_or(Stopped)? {
                         break yes;
@@ -879,7 +929,7 @@ impl AgentRuntime {
                 "Kaydırıldı.".into()
             }
             "type_text" => {
-                self.desktop.type_text(&text("text"), &self.active_app).await?;
+                self.desktop.type_text(&text("text"), &self.active_app, self.paste).await?;
                 if a["press_enter"].as_bool().unwrap_or(false) {
                     self.desktop.press_keys(&["enter".into()]).await?;
                 }
@@ -979,7 +1029,7 @@ pub fn spawn_demo(events: UnboundedSender<Told>, run: u64, screen: Frame) {
             (1400, AgentEvent::Doing { title: "Adres çubuğuna tıklanıyor".into(), dry: true }),
             (0, AgentEvent::Mark(Some(mark(screen.2 * 0.3, screen.3 * 0.4, 260.0, 40.0)))),
             (2200, AgentEvent::Mark(None)),
-            (0, AgentEvent::NeedApproval { summary: "“Gönder” düğmesine basılsın mı?".into(), reason: "Önizleme: hiçbir şey yapılmaz.".into() }),
+            (0, AgentEvent::NeedApproval { summary: "“Gönder” düğmesine basılsın mı?".into(), reason: "Önizleme: hiçbir şey yapılmaz.".into(), by_voice: ByVoice::No }),
         ];
         for (ms, event) in steps {
             std::thread::sleep(Duration::from_millis(ms));
@@ -998,8 +1048,43 @@ mod tests {
         ToolCall { id: "1".into(), name: name.into(), arguments }
     }
 
-    fn reason(name: &str, arguments: serde_json::Value, safety: SafetyMode, seen: Option<&str>) -> Option<String> {
-        is_risky(&call(name, arguments), safety, &|_, _| seen.map(str::to_owned))
+    fn asks(mode: SafetyMode) -> Config {
+        let asks_before = if mode == SafetyMode::Autonomous { Vec::new() } else { Ask::DEFAULT.to_vec() };
+        Config { safety: mode, asks_before, ..Config::default() }
+    }
+
+    fn reason(name: &str, arguments: serde_json::Value, safety: SafetyMode, seen: Option<&str>) -> Option<ByVoice> {
+        is_risky(&call(name, arguments), &asks(safety), &|_, _| seen.map(str::to_owned)).map(|r| r.1)
+    }
+
+    #[test]
+    fn each_kind_is_asked_by_itself() {
+        let only = |ask: Ask, name: &str, arguments: serde_json::Value| {
+            let with = |list: Vec<Ask>| is_risky(&call(name, arguments.clone()), &Config { asks_before: list, ..Config::default() }, &|_, _| None).is_some();
+            assert!(with(vec![ask]), "{ask:?} {arguments}");
+            assert!(!with(Ask::ALL.into_iter().filter(|a| *a != ask).collect()), "{ask:?} {arguments}");
+        };
+        let click = |d: &str| json!({"x": 1, "y": 1, "description": d});
+        only(Ask::Send, "click", click("Mesajı gönder"));
+        only(Ask::Pay, "click", click("Satın al"));
+        only(Ask::Delete, "click", click("Dosyayı kalıcı sil"));
+        only(Ask::Delete, "click", click("Çöp kutusunu boşalt"));
+        only(Ask::Trash, "click", click("Çöpe taşı"));
+        only(Ask::Close, "press_keys", json!({"keys": ["ctrl", "w"]}));
+        only(Ask::Copy, "press_keys", json!({"keys": ["ctrl", "v"]}));
+        only(Ask::Delete, "press_keys", json!({"keys": ["shift", "Delete"]}));
+        only(Ask::System, "open_app", json!({"name": "Konsole"}));
+        only(Ask::Passwords, "open_app", json!({"name": "KeePassXC"}));
+    }
+
+    #[test]
+    fn what_cannot_be_undone_takes_a_click() {
+        let click = |d: &str| json!({"x": 1, "y": 1, "description": d});
+        assert_eq!(reason("click", click("Dosyayı sil"), SafetyMode::AskRisky, None), Some(ByVoice::No));
+        assert_eq!(reason("click", click("Gönder"), SafetyMode::AskRisky, None), Some(ByVoice::WithName));
+        assert_eq!(reason("click", click("Gönder"), SafetyMode::AskRisky, Some("Hesabı sil")), Some(ByVoice::No));
+        let batch = json!({"actions": [{"tool": "click", "args": click("Gönder")}, {"tool": "run_command", "args": {"command": "ls"}}]});
+        assert_eq!(reason("batch_actions", batch, SafetyMode::AskRisky, None), Some(ByVoice::No));
     }
 
     #[test]

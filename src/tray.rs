@@ -6,12 +6,20 @@ use std::sync::Arc;
 pub enum Order {
     Talk,
     Settings,
+    Welcome,
     Stop,
     Quit,
 }
 
+/// What its words depend on.
+#[derive(Clone, PartialEq)]
+pub struct Look {
+    pub is_turkish: bool,
+    pub shortcut: String,
+}
+
 struct Tray {
-    is_turkish: bool,
+    look: Look,
     icon: Vec<Icon>,
     tell: Arc<dyn Fn(Order) + Send + Sync>,
 }
@@ -35,14 +43,17 @@ impl ksni::Tray for Tray {
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
         let item = |turkish: &str, english: &str, order: Order| {
-            let label = if self.is_turkish { turkish } else { english }.to_owned();
+            let label = if self.look.is_turkish { turkish } else { english }.to_owned();
             StandardItem { label, activate: Box::new(move |tray: &mut Self, _| (tray.tell)(order)), ..Default::default() }.into()
         };
+        let keys = &self.look.shortcut;
         vec![
-            item("Konuş veya yaz", "Speak or type", Order::Talk),
-            item("Durdur", "Stop", Order::Stop),
+            item(&format!("Şimdi konuş  ({keys})"), &format!("Speak now  ({keys})"), Order::Talk),
             MenuItem::Separator,
             item("Ayarlar…", "Settings…", Order::Settings),
+            item("Karşılama rehberi…", "Welcome guide…", Order::Welcome),
+            MenuItem::Separator,
+            item("Durdur", "Stop agent", Order::Stop),
             item("Skydive'dan çık", "Quit Skydive", Order::Quit),
         ]
     }
@@ -60,9 +71,15 @@ pub fn icon() -> Vec<Icon> {
 }
 
 /// It stays for as long as the program runs. A desktop without a place for it is no problem: the shortcut is still there.
-pub async fn run(is_turkish: bool, icon: Vec<Icon>, tell: Arc<dyn Fn(Order) + Send + Sync>) {
-    match (Tray { is_turkish, icon, tell }).spawn().await {
-        Ok(_handle) => std::future::pending().await,
+pub async fn run(mut looks: tokio::sync::watch::Receiver<Look>, icon: Vec<Icon>, tell: Arc<dyn Fn(Order) + Send + Sync>) {
+    let look = looks.borrow_and_update().clone();
+    match (Tray { look, icon, tell }).spawn().await {
+        Ok(handle) => {
+            while looks.changed().await.is_ok() {
+                let look = looks.borrow_and_update().clone();
+                handle.update(|tray| tray.look = look).await;
+            }
+        }
         Err(e) => eprintln!("tray: {e}"),
     }
 }

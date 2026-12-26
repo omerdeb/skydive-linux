@@ -2,21 +2,23 @@
 //! answer. The pages in `ui/` only draw it; everything is decided here.
 use crate::{
     agent::{self, AgentCommand, AgentEvent, AgentRuntime, Runs, Told, Word},
-    config::{AgentMode, Config, Provider, SafetyMode, VoiceInputMode, PRESET_MODELS},
+    config::{AgentMode, Ask, ByVoice, Config, Provider, SafetyMode, VoiceInputMode, PRESET_MODELS},
     chatgpt,
     desktop::{
         kwin::Cover,
         shortcuts::{ShortcutEvent, Shortcuts},
         DesktopController,
     },
+    hearing::{self, Said},
     outside,
     overlay::Overlay,
     person::{self, Deed, Watch},
     secrets,
+    sound,
     shell::{self, Keyboard, Place},
     tray,
     tts::TtsPlayer,
-    voice::{self, VoiceChunk, VoiceEvent},
+    voice::{self, Speech, VoiceChunk, VoiceEvent},
 };
 use gtk::prelude::*;
 use javascriptcore::ValueExt as _;
@@ -38,8 +40,8 @@ use webkit2gtk::{SettingsExt, UserContentManager, UserContentManagerExt, WebView
 const PANEL: (i32, i32) = (720, 620);
 /// The time a thing takes to leave (`panel.html`).
 const LEAVING: u64 = 180;
-/// Longer than this, the shortcut is held to speak; shorter, it opens the bar.
-const HOLD: u64 = 280;
+/// Longer than this, the shortcut is held to speak, and letting go of it sends.
+const HOLD: Duration = Duration::from_millis(350);
 const TO_APPROVE: u32 = 60;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -74,8 +76,45 @@ enum Waiting {
     Answer,
 }
 
+/// What the microphone is open for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Ear {
+    /// The person asked for it.
+    Request,
+    /// The request before ended, and there may be another.
+    Next,
+    /// While it works: only what stops it, or answers a question.
+    Order,
+    /// Its name.
+    Name,
+    /// Of Settings.
+    Test,
+}
+
+/// How a request came.
+#[derive(Clone, Copy, PartialEq)]
+enum By {
+    Keys,
+    Voice,
+    /// In the microphone that stayed open: it may have been for somebody else.
+    Next,
+}
+
 struct Model {
     cfg: Config,
+    /// The provider chosen in Settings and not saved yet.
+    draft: Option<Config>,
+    /// Settings greets the person.
+    greets: bool,
+    by: By,
+    by_voice: ByVoice,
+    /// It said the words were not for it.
+    not_for_us: bool,
+    ear: Ear,
+    /// What is being written down while the microphone already listens on.
+    late: HashMap<u64, Ear>,
+    /// Until when the next request is waited for.
+    until: Option<Instant>,
     dark: bool,
     run: u64,
     running: bool,
@@ -99,9 +138,8 @@ struct App {
     settings: RefCell<Option<(gtk::Window, WebView)>>,
     model: RefCell<Model>,
     timers: RefCell<HashMap<&'static str, glib::SourceId>>,
-    /// Of the shortcut: when it was last pressed, while it is held.
-    held: Cell<Option<Instant>>,
-    speaks_held: Cell<bool>,
+    /// Of the shortcut, while it is held: since when, and when it was last told of.
+    held: Cell<Option<(Instant, Instant)>>,
     /// When the person last clicked on something of ours.
     own_click: Cell<Option<Instant>>,
     lets_through: Cell<bool>,
@@ -119,8 +157,33 @@ struct App {
     tts: TtsPlayer,
     voice_out: voice::Out,
     voice_work: std::sync::mpsc::Sender<VoiceChunk>,
-    language: Arc<RwLock<String>>,
+    speech: Arc<RwLock<Speech>>,
+    tray_look: tokio::sync::watch::Sender<tray::Look>,
     rt: tokio::runtime::Handle,
+}
+
+fn look_of(cfg: &Config) -> tray::Look {
+    let key = |k: &str| match k.to_uppercase().as_str() {
+        "CTRL" => "Ctrl".to_owned(),
+        "ALT" => "Alt".to_owned(),
+        "SHIFT" => "Shift".to_owned(),
+        "META" => "Meta".to_owned(),
+        "SPACE" => if cfg.language.eq_ignore_ascii_case("en") { "Space" } else { "Boşluk" }.to_owned(),
+        _ => k.to_uppercase(),
+    };
+    tray::Look { is_turkish: !cfg.language.eq_ignore_ascii_case("en"), shortcut: cfg.global_shortcut.split('+').map(key).collect::<Vec<_>>().join("+") }
+}
+
+fn speech_of(cfg: &Config) -> Speech {
+    let language = if cfg.speech_language.is_empty() { &cfg.language } else { &cfg.speech_language };
+    // The name is one of the words it would write wrong.
+    let names = if cfg.wake { cfg.wake_names.as_str() } else { "" };
+    let words: Vec<_> = [names, cfg.words.as_str()].into_iter().filter(|w| !w.trim().is_empty()).collect();
+    Speech { language: language.clone(), words: words.join(", "), kept: cfg.keep_voice || cfg.wake }
+}
+
+fn hears() -> bool {
+    voice::path().is_file() && glib::find_program_in_path("parec").is_some()
 }
 
 /// Gives what comes through a channel to the program, in the thread that draws.
@@ -194,10 +257,10 @@ pub fn open(gtk_app: &gtk::Application, demo: bool) {
     let agent = AgentRuntime::new(desktop.clone(), told_sender.clone(), words_receiver, runs.clone());
     std::thread::Builder::new().name("skydive-agent".into()).spawn(move || runtime.block_on(agent.serve(command_receiver))).expect("agent thread");
 
-    let is_turkish = !cfg.language.eq_ignore_ascii_case("en");
+    let (tray_look, looks) = tokio::sync::watch::channel(look_of(&cfg));
     let icon = tray::icon();
     if !demo {
-        rt.spawn(tray::run(is_turkish, icon, Arc::new(move |order| { let _ = tray_sender.send(order); })));
+        rt.spawn(tray::run(looks, icon, Arc::new(move |order| { let _ = tray_sender.send(order); })));
     }
     rt.spawn(crate::access::wake());
     rt.spawn(crate::theme::follow(move |dark| { let _ = dark_sender.send(dark); }));
@@ -211,7 +274,9 @@ pub fn open(gtk_app: &gtk::Application, demo: bool) {
     view.show();
     gtk_app.add_window(&window);
 
-    let language = Arc::new(RwLock::new(cfg.language.clone()));
+    let speech = Arc::new(RwLock::new(speech_of(&cfg)));
+    // Of a run that ended badly.
+    std::thread::spawn(sound::give_back);
     let voice_out = voice::Out(Arc::new(move |event| { let _ = voice_sender.send(event); }));
     let app = Rc::new(App {
         app: gtk_app.clone(),
@@ -219,7 +284,6 @@ pub fn open(gtk_app: &gtk::Application, demo: bool) {
         settings: RefCell::default(),
         timers: RefCell::default(),
         held: Cell::default(),
-        speaks_held: Cell::default(),
         own_click: Cell::default(),
         lets_through: Cell::default(),
         hidden: Cell::default(),
@@ -233,14 +297,23 @@ pub fn open(gtk_app: &gtk::Application, demo: bool) {
         refused_shortcut: RefCell::default(),
         signing: RefCell::default(),
         tts: TtsPlayer::new(),
-        voice_work: voice::spawn_worker(voice_out.clone(), language.clone()),
+        voice_work: voice::spawn_worker(voice_out.clone(), speech.clone()),
         voice_out,
-        language,
+        speech,
+        tray_look,
         rt,
         window,
         view,
         model: RefCell::new(Model {
             cfg,
+            draft: None,
+            greets: false,
+            by: By::Keys,
+            by_voice: ByVoice::No,
+            not_for_us: false,
+            ear: Ear::Request,
+            late: HashMap::new(),
+            until: None,
             dark: true,
             run: 0,
             running: false,
@@ -277,6 +350,7 @@ pub fn open(gtk_app: &gtk::Application, demo: bool) {
     gtk_app.connect_shutdown(move |_| {
         let _ = (&hold, kept.watch.stop());
         kept.tts.stop();
+        sound::give_back();
     });
 
     if demo {
@@ -465,9 +539,23 @@ impl App {
         });
     }
 
+    /// As the shortcut does: open, and already listening.
+    fn call(self: &Rc<Self>) {
+        self.open_bar();
+        if hears() {
+            self.open_ear(Ear::Request);
+        }
+    }
+
     fn close_bar(self: &Rc<Self>) {
-        self.cancel("keyboard");
         self.end_voice();
+        self.leave_bar();
+        self.rest();
+    }
+
+    /// What is being said goes on.
+    fn leave_bar(self: &Rc<Self>) {
+        self.cancel("keyboard");
         self.model.borrow_mut().bar = false;
         // At once: what is asked must not be typed into us.
         shell::set_keyboard(&self.window, Keyboard::None);
@@ -480,95 +568,330 @@ impl App {
 
     // MARK: Voice
 
-    fn start_voice(self: &Rc<Self>, held: bool) {
+    fn open_ear(self: &Rc<Self>, ear: Ear) {
         self.end_voice();
-        self.tts.stop();
+        let is_called = matches!(ear, Ear::Request | Ear::Test);
+        if is_called {
+            self.tts.stop();
+        }
         let status = self.say("Dinliyorum. Konuşun veya yazın.", "Listening. Speak or type.");
-        let (id, stop, dropped, direct) = {
+        let heard = {
             let mut m = self.model.borrow_mut();
             m.voice += 1;
             m.stop_voice = Arc::default();
             m.drop_voice = Arc::default();
-            m.listening = true;
-            m.status = status;
-            let direct = m.cfg.voice_input == VoiceInputMode::DirectAudio && m.cfg.model_supports_audio();
-            (m.voice, m.stop_voice.clone(), m.drop_voice.clone(), direct)
+            m.ear = ear;
+            m.listening = matches!(ear, Ear::Request | Ear::Next);
+            if ear == Ear::Request {
+                m.status = status;
+            }
+            let seconds = Duration::from_secs;
+            let (patience, longest) = match ear {
+                Ear::Request => (seconds(10), seconds(30)),
+                Ear::Next => (m.until.map_or(Duration::ZERO, |u| u.saturating_duration_since(Instant::now())), seconds(30)),
+                // Nothing longer is an order: it is not even written down.
+                Ear::Order => (seconds(60), seconds(3)),
+                Ear::Name => (seconds(60), seconds(20)),
+                Ear::Test => (seconds(5), seconds(8)),
+            };
+            voice::Ear {
+                id: m.voice,
+                stop: m.stop_voice.clone(),
+                cancel: m.drop_voice.clone(),
+                direct_audio_only: ear == Ear::Request && m.cfg.voice_input == VoiceInputMode::DirectAudio && m.cfg.model_supports_audio(),
+                patience,
+                longest,
+                is_called,
+            }
         };
-        self.speaks_held.set(held);
-        voice::listen(id, self.voice_out.clone(), self.voice_work.clone(), stop, dropped, direct);
-        if held {
-            self.go_to_person();
-            self.model.borrow_mut().answer = None;
-            let title = self.say("Dinliyorum", "Listening");
-            self.pill(State::Listening, title, String::new());
-        } else {
-            self.draw();
+        voice::listen(heard, self.voice_out.clone(), self.voice_work.clone());
+        if ear == Ear::Request {
+            self.lower_sound();
         }
+        self.draw();
     }
 
     /// What was being said is forgotten.
     fn end_voice(&self) {
-        let mut m = self.model.borrow_mut();
-        m.voice += 1;
-        m.listening = false;
-        m.drop_voice.store(true, Ordering::Relaxed);
-        m.stop_voice.store(true, Ordering::Relaxed);
-        self.speaks_held.set(false);
+        {
+            let mut m = self.model.borrow_mut();
+            m.voice += 1;
+            m.late.clear();
+            m.listening = false;
+            m.drop_voice.store(true, Ordering::Relaxed);
+            m.stop_voice.store(true, Ordering::Relaxed);
+        }
+        self.give_sound_back();
+    }
+
+    fn lower_sound(&self) {
+        if self.model.borrow().cfg.lower_sound {
+            self.rt.spawn_blocking(sound::lower);
+        }
+    }
+
+    fn give_sound_back(&self) {
+        self.rt.spawn_blocking(sound::give_back);
+    }
+
+    /// Nothing is asked: it listens for its name, if the person wants that and is there.
+    fn rest(self: &Rc<Self>) {
+        self.after("rest", 300, |app| {
+            let is_free = |app: &App| {
+                let m = app.model.borrow();
+                m.cfg.wake && !m.running && !m.bar && !m.listening
+            };
+            if !is_free(app) || !hears() {
+                return;
+            }
+            let kwin = app.desktop.kwin().cloned();
+            let is_open = async move {
+                match kwin {
+                    Some(kwin) => kwin.free_desktop().await.is_ok(),
+                    None => true,
+                }
+            };
+            app.later(is_open, move |app, open| {
+                if !is_free(app) {
+                } else if open {
+                    app.open_ear(Ear::Name);
+                } else {
+                    // The screen is locked: the microphone is closed too.
+                    app.after("rest", 3000, |app| app.rest());
+                }
+            });
+        });
     }
 
     fn heard(self: &Rc<Self>, event: VoiceEvent) {
-        let current = self.model.borrow().voice;
+        let (current, ear) = (self.model.borrow().voice, self.model.borrow().ear);
+        let is_shown = matches!(ear, Ear::Request | Ear::Next);
         match event {
-            VoiceEvent::Level(id, level) if id == current => run_script(&self.view, "level", &json!(level)),
-            VoiceEvent::Draft(id, text) if id == current => {
+            VoiceEvent::Level(id, level) if id == current && is_shown => run_script(&self.view, "level", &json!(level)),
+            VoiceEvent::Began(id) if id == current => {
+                let (bar, answers) = (self.model.borrow().bar, self.model.borrow().waiting == Waiting::Answer);
+                match ear {
+                    // It leaves, so that the program of the person is in front. What was typed would have closed the microphone.
+                    Ear::Request if bar && !answers => {
+                        self.model.borrow_mut().bar = false;
+                        let title = self.say("Dinliyorum", "Listening");
+                        self.pill(State::Listening, title, String::new());
+                        self.leave_bar();
+                    }
+                    Ear::Next => self.lower_sound(),
+                    _ => {}
+                }
+            }
+            VoiceEvent::Draft(id, text) if id == current && is_shown => {
                 let mut m = self.model.borrow_mut();
+                let bar = m.bar;
                 match &mut m.pill {
-                    Some((State::Listening, _, detail)) => *detail = text,
+                    Some((State::Listening, _, detail)) if !bar => *detail = text,
                     _ => m.status = text,
                 }
                 drop(m);
                 self.draw();
             }
-            VoiceEvent::Finishing(id) if id == current => {
-                let text = self.say("Yazıya dökülüyor…", "Writing it down…");
-                self.model.borrow_mut().listening = false;
-                if self.speaks_held.get() {
-                    self.pill(State::Thinking, text, String::new());
-                } else {
-                    self.model.borrow_mut().status = text;
-                    self.draw();
+            VoiceEvent::Silence(id) if id == current => {
+                self.give_sound_back();
+                match ear {
+                    Ear::Order => self.open_ear(Ear::Order),
+                    Ear::Name => self.rest(),
+                    Ear::Next => self.wait_on(),
+                    Ear::Test => {
+                        self.model.borrow_mut().listening = false;
+                        let nothing = self.say("Bir şey duymadım. Sistemde hangi mikrofonun seçili olduğuna ve sesine bakın.", "I heard nothing. Check which microphone the system uses, and its volume.");
+                        self.notice("microphone", false, &nothing);
+                        self.rest();
+                    }
+                    Ear::Request => self.not_heard(String::new()),
                 }
             }
-            VoiceEvent::Done { id, transcript, wav_bytes } if id == current => {
-                let held = self.speaks_held.replace(false);
-                self.model.borrow_mut().listening = false;
-                let direct = {
-                    let m = self.model.borrow();
-                    m.cfg.voice_input == VoiceInputMode::DirectAudio && m.cfg.model_supports_audio() && !wav_bytes.is_empty()
-                };
-                match transcript {
-                    _ if direct => self.ask(String::new(), Some(wav_bytes)),
-                    Ok(text) if !text.trim().is_empty() => self.submit(text),
-                    other => {
-                        let title = self.say("Duyamadım", "I did not hear you");
-                        let detail = other.err().unwrap_or_default();
-                        if held {
-                            self.pill(State::Failed, title, detail);
-                            self.hide_pill_after(4000);
-                        } else {
-                            self.model.borrow_mut().status = if detail.is_empty() { title } else { detail };
+            VoiceEvent::Finishing(id) if id == current => {
+                self.give_sound_back();
+                match ear {
+                    Ear::Order | Ear::Name => {
+                        self.model.borrow_mut().late.insert(id, ear);
+                        self.listen_on(ear);
+                    }
+                    Ear::Request => {
+                        let text = self.say("Yazıya dökülüyor…", "Writing it down…");
+                        self.model.borrow_mut().listening = false;
+                        if self.model.borrow().bar {
+                            self.model.borrow_mut().status = text;
                             self.draw();
+                        } else {
+                            self.pill(State::Thinking, text, String::new());
                         }
                     }
+                    Ear::Next | Ear::Test => {}
+                }
+            }
+            VoiceEvent::Done { id, transcript, wav_bytes } => {
+                let late = self.model.borrow_mut().late.remove(&id);
+                match late {
+                    Some(ear) => self.said(ear, transcript.unwrap_or_default()),
+                    None if id != current => {}
+                    None if ear == Ear::Request => {
+                        self.model.borrow_mut().listening = false;
+                        let direct = {
+                            let m = self.model.borrow();
+                            m.cfg.voice_input == VoiceInputMode::DirectAudio && m.cfg.model_supports_audio() && !wav_bytes.is_empty()
+                        };
+                        match transcript {
+                            _ if direct => self.ask(String::new(), Some(wav_bytes), By::Voice),
+                            Ok(text) if !hearing::is_noise(&text) || hearing::said(&text).is_some() => {
+                                // The name may be said here too, and is no part of what is asked.
+                                let names = self.model.borrow().cfg.names();
+                                let asked = hearing::after_name(&text, &names).filter(|t| !t.is_empty()).unwrap_or(text);
+                                self.submit(asked, By::Voice);
+                            }
+                            other => self.not_heard(other.err().unwrap_or_default()),
+                        }
+                    }
+                    None => self.said(ear, transcript.unwrap_or_default()),
                 }
             }
             _ => {}
         }
     }
 
+    /// The same microphone again, without what waits to be written down being forgotten.
+    fn listen_on(self: &Rc<Self>, ear: Ear) {
+        let late = std::mem::take(&mut self.model.borrow_mut().late);
+        // It is the listening that ends, not what it heard.
+        self.model.borrow_mut().drop_voice = Arc::default();
+        self.open_ear(ear);
+        self.model.borrow_mut().late = late;
+    }
+
+    fn not_heard(self: &Rc<Self>, why: String) {
+        self.model.borrow_mut().listening = false;
+        let title = self.say("Duyamadım", "I did not hear you");
+        if self.model.borrow().bar {
+            let ready = self.say("Hazır. Konuşun veya yazın.", "Ready. Speak or type.");
+            self.model.borrow_mut().status = if why.is_empty() { ready } else { why };
+            self.draw();
+        } else {
+            self.pill(State::Failed, if why.is_empty() { title } else { why }, String::new());
+            self.hide_pill_after(6000);
+            self.rest();
+        }
+    }
+
+    /// Words of a microphone that nobody opened for them.
+    fn said(self: &Rc<Self>, ear: Ear, text: String) {
+        let names = self.model.borrow().cfg.names();
+        let after_name = hearing::after_name(&text, &names);
+        let rest = after_name.clone().unwrap_or_else(|| text.clone());
+        match ear {
+            Ear::Test => {
+                let (good, words) = if text.is_empty() { (false, self.say("Ses geldi ama konuşma anlaşılmadı.", "There was sound, but no words.")) } else { (true, format!("{} “{text}”", self.say("Duydum:", "I heard:"))) };
+                self.notice("microphone", good, &words);
+                self.rest();
+            }
+            Ear::Name => match after_name {
+                Some(asked) if asked.is_empty() => {
+                    self.go_to_person();
+                    let title = self.say("Dinliyorum", "Listening");
+                    self.pill(State::Listening, title, String::new());
+                    self.open_ear(Ear::Request);
+                }
+                Some(asked) => self.submit(asked, By::Voice),
+                None => {}
+            },
+            Ear::Next => {
+                let is_ours = after_name.is_some() || !sound::is_playing();
+                if hearing::said(&rest).is_some_and(|s| s != Said::Yes) {
+                    self.stop_waiting();
+                } else if hearing::is_noise(&rest) {
+                    self.wait_on();
+                } else if is_ours {
+                    self.submit(rest, By::Next);
+                } else {
+                    let hint = self.say("Ses çalarken önce “Skydive” deyin", "While sound is playing, say “Skydive” first");
+                    if let Some((_, _, detail)) = &mut self.model.borrow_mut().pill {
+                        *detail = hint;
+                    }
+                    self.wait_on();
+                }
+            }
+            Ear::Order => {
+                let (running, waiting, by_voice) = { let m = self.model.borrow(); (m.running, m.waiting, m.by_voice) };
+                if !running {
+                    return;
+                }
+                match (waiting, hearing::said(&rest)) {
+                    (Waiting::Approval, Some(Said::Yes)) => {
+                        // A film can say yes too.
+                        let is_theirs = after_name.is_some() || (by_voice == ByVoice::Yes && !sound::is_playing());
+                        if by_voice != ByVoice::No && is_theirs {
+                            self.approve(true);
+                        }
+                    }
+                    (Waiting::Approval, Some(Said::No)) => self.approve(false),
+                    (_, Some(Said::Stop | Said::No)) => {
+                        let by = self.say("Sesle durdurdunuz", "You said stop");
+                        self.interrupt(&by);
+                    }
+                    _ => {}
+                }
+            }
+            Ear::Request => {}
+        }
+    }
+
+    /// After a request that was said, the next one needs neither the shortcut nor the name.
+    fn listen_for_next(self: &Rc<Self>, after: u64) {
+        let (wants, seconds) = { let m = self.model.borrow(); (m.by != By::Keys && m.cfg.follow_up, m.cfg.follow_up_seconds) };
+        if !wants || !hears() {
+            return self.rest();
+        }
+        self.after("next", after, move |app| {
+            if app.model.borrow().running || app.model.borrow().bar {
+                return;
+            }
+            // It would hear itself.
+            if app.tts.is_speaking() {
+                return app.listen_for_next(300);
+            }
+            let until = app.model.borrow().until;
+            app.model.borrow_mut().until = until.filter(|u| *u > Instant::now()).or(Some(Instant::now() + Duration::from_secs(seconds)));
+            let title = app.say("Dinliyorum", "Listening");
+            let detail = app.say("Konuşmayı sürdürebilirsiniz", "You can keep talking");
+            app.pill(State::Listening, title, detail);
+            // Esc closes it as well.
+            if person::is_seen() {
+                app.watch.start();
+            }
+            app.open_ear(Ear::Next);
+        });
+    }
+
+    fn wait_on(self: &Rc<Self>) {
+        if self.model.borrow().until.is_some_and(|u| u > Instant::now() + Duration::from_millis(500)) {
+            self.open_ear(Ear::Next);
+        } else {
+            self.stop_waiting();
+        }
+    }
+
+    fn stop_waiting(self: &Rc<Self>) {
+        self.watch.stop();
+        self.end_voice();
+        self.cancel("next");
+        {
+            let mut m = self.model.borrow_mut();
+            m.until = None;
+            m.pill = None;
+        }
+        self.draw();
+        self.rest();
+    }
+
     // MARK: Requests
 
-    fn submit(self: &Rc<Self>, text: String) {
+    fn submit(self: &Rc<Self>, text: String, by: By) {
         let text = text.trim().to_owned();
         if text.is_empty() {
             return;
@@ -578,17 +901,35 @@ impl App {
             self.model.borrow_mut().answer = None;
             self.close_bar();
             let _ = self.words.send(Word::Answer(text));
+            self.model.borrow_mut().by = by;
+            self.listen_for_orders();
             return;
         }
-        self.ask(text, None);
+        self.ask(text, None, by);
     }
 
-    fn ask(self: &Rc<Self>, prompt: String, audio_wav: Option<Vec<u8>>) {
+    /// What was asked by voice is stopped and answered by voice.
+    fn listen_for_orders(self: &Rc<Self>) {
+        if self.model.borrow().by != By::Keys && hears() {
+            self.open_ear(Ear::Order);
+        }
+    }
+
+    fn ask(self: &Rc<Self>, prompt: String, audio_wav: Option<Vec<u8>>, by: By) {
         self.close_bar();
         let run = self.runs.next();
+        {
+            let mut m = self.model.borrow_mut();
+            m.by = by;
+            m.not_for_us = false;
+            if by != By::Next {
+                m.until = None;
+            }
+        }
         self.begin(run);
+        self.listen_for_orders();
         let cfg = Box::new(self.model.borrow().cfg.clone());
-        let _ = self.commands.send(AgentCommand::Start { run, prompt, audio_wav, cfg });
+        let _ = self.commands.send(AgentCommand::Start { run, prompt, audio_wav, overheard: by == By::Next, cfg });
     }
 
     fn begin(self: &Rc<Self>, run: u64) {
@@ -596,6 +937,8 @@ impl App {
         self.tts.stop();
         self.cancel("answer");
         self.cancel("guide");
+        self.cancel("next");
+        self.cancel("rest");
         self.overlay.show(None);
         {
             let mut m = self.model.borrow_mut();
@@ -615,6 +958,7 @@ impl App {
     /// Whatever the end was.
     fn end(self: &Rc<Self>, keeps_mark: bool) {
         self.watch.stop();
+        self.end_voice();
         if let Some(shortcuts) = &self.shortcuts {
             shortcuts.take_escape(false);
         }
@@ -645,6 +989,8 @@ impl App {
         let title = self.say("Durduruldu", "Interrupted");
         self.pill(State::Interrupted, title, by.to_owned());
         self.hide_pill_after(3000);
+        self.model.borrow_mut().by = By::Keys;
+        self.rest();
     }
 
     fn pill(self: &Rc<Self>, state: State, title: String, detail: String) {
@@ -687,12 +1033,21 @@ impl App {
                 let shows = self.model.borrow().cfg.show_marks || mark.as_ref().is_some_and(|m| m.label.is_some());
                 self.overlay.show(mark.filter(|_| shows));
             }
-            AgentEvent::NeedApproval { summary, reason } => {
+            AgentEvent::NeedApproval { summary, reason, by_voice } => {
                 {
                     let mut m = self.model.borrow_mut();
                     m.waiting = Waiting::Approval;
                     m.left = TO_APPROVE;
+                    m.by_voice = by_voice;
                 }
+                let hint = match by_voice {
+                    _ if self.model.borrow().by == By::Keys || !hears() => String::new(),
+                    ByVoice::Yes => self.say(" “Onayla” veya “iptal” diyebilirsiniz.", " You can say “confirm” or “cancel”."),
+                    ByVoice::WithName => self.say(" “Skydive, onayla” veya “iptal” diyebilirsiniz.", " You can say “Skydive, confirm” or “cancel”."),
+                    ByVoice::No => self.say(" Onay için tıklayın.", " Click to confirm."),
+                };
+                let end = if hint.is_empty() || reason.ends_with('.') { "" } else { "." };
+                let reason = format!("{reason}{end}{hint}");
                 self.pill(State::Asking, summary, reason);
                 self.count_down();
             }
@@ -709,10 +1064,16 @@ impl App {
                 let status = self.say("Yanıtınızı yazın veya söyleyin.", "Type or say your answer.");
                 self.model.borrow_mut().status = status;
                 self.draw();
+                if self.model.borrow().by != By::Keys {
+                    self.hear_answer();
+                }
+            }
+            AgentEvent::Reply { text } if self.model.borrow().by == By::Next && text.trim().trim_matches(['.', '"', '“', '”']) == agent::NOT_FOR_US => {
+                self.model.borrow_mut().not_for_us = true;
             }
             AgentEvent::Reply { text } => {
                 self.speak(&text);
-                let ms = 7000 + 55 * text.chars().count().min(1000) as u64;
+                let ms = (60 * text.chars().count() as u64).clamp(6000, 60_000);
                 self.model.borrow_mut().answer = Some(text);
                 self.after("answer", ms, |app| {
                     app.model.borrow_mut().answer = None;
@@ -721,13 +1082,21 @@ impl App {
             }
             AgentEvent::Failed { message } => {
                 self.end(false);
-                let title = self.say("Olmadı", "It did not work");
-                self.pill(State::Failed, title, message);
-                self.hide_pill_after(9000);
+                // It says it all by itself.
+                let reading = (45 * message.chars().count() as u64).clamp(6000, 12_000);
+                self.pill(State::Failed, message, String::new());
+                self.hide_pill_after(reading);
+                self.listen_for_next(reading.min(6000));
             }
             AgentEvent::Done { summary } => {
                 let guides = self.overlay.is_guiding();
                 self.end(guides);
+                if std::mem::take(&mut self.model.borrow_mut().not_for_us) {
+                    self.model.borrow_mut().pill = None;
+                    self.draw();
+                    return self.listen_for_next(0);
+                }
+                self.model.borrow_mut().until = None;
                 if guides {
                     self.after("guide", 12_000, |app| app.overlay.show(None));
                 }
@@ -739,6 +1108,8 @@ impl App {
                     self.pill(State::Done, summary, String::new());
                     self.hide_pill_after(2600);
                 }
+                let has_answer = self.model.borrow().answer.is_some();
+                self.listen_for_next(if has_answer { 300 } else { 1500 });
             }
         }
     }
@@ -748,6 +1119,18 @@ impl App {
         if m.cfg.voice_reply {
             self.tts.speak(text, &m.cfg.language);
         }
+    }
+
+    /// Once the question was read out.
+    fn hear_answer(self: &Rc<Self>) {
+        self.after("next", 300, |app| {
+            if app.model.borrow().waiting != Waiting::Answer {
+            } else if app.tts.is_speaking() {
+                app.hear_answer();
+            } else if hears() {
+                app.open_ear(Ear::Request);
+            }
+        });
     }
 
     /// Nobody there is a no.
@@ -785,6 +1168,10 @@ impl App {
 
     fn did(self: &Rc<Self>, deed: Deed) {
         if !self.model.borrow().running {
+            let waits = self.model.borrow().listening && self.model.borrow().ear == Ear::Next;
+            if waits && matches!(deed, Deed::Escape) {
+                self.stop_waiting();
+            }
             return;
         }
         let is_waiting = self.model.borrow().waiting != Waiting::Nothing;
@@ -819,37 +1206,41 @@ impl App {
             }
             ShortcutEvent::Pressed => {
                 // A key that is held is pressed again and again.
-                let is_repeat = self.held.get().is_some_and(|t| t.elapsed() < Duration::from_millis(700));
-                self.held.set(Some(Instant::now()));
-                if is_repeat {
-                    return;
+                let now = Instant::now();
+                if let Some((since, _)) = self.held.get().filter(|h| h.1.elapsed() < Duration::from_millis(700)) {
+                    return self.held.set(Some((since, now)));
                 }
-                let (running, bar) = (self.model.borrow().running, self.model.borrow().bar);
-                if running {
-                    let by = self.say("Kısayol", "Shortcut");
-                    self.interrupt(&by);
-                } else if bar {
-                    self.close_bar();
-                } else {
-                    self.after("hold", HOLD, |app| app.start_voice(true));
-                }
+                self.held.set(Some((now, now)));
+                self.toggle();
             }
             ShortcutEvent::Released => {
-                self.held.set(None);
-                let was_short = self.timers.borrow().contains_key("hold");
-                self.cancel("hold");
-                if was_short {
-                    self.open_bar();
-                } else if self.speaks_held.get() {
-                    self.model.borrow().stop_voice.store(true, Ordering::Relaxed);
+                let was_held = self.held.take().is_some_and(|h| h.0.elapsed() > HOLD);
+                let m = self.model.borrow();
+                if was_held && m.listening && m.ear == Ear::Request {
+                    m.stop_voice.store(true, Ordering::Relaxed);
                 }
             }
         }
     }
 
+    /// The shortcut also closes what it opened, and takes over from what is being done.
+    fn toggle(self: &Rc<Self>) {
+        let (running, bar) = (self.model.borrow().running, self.model.borrow().bar);
+        if running {
+            self.interrupt("");
+            self.call();
+        } else if bar {
+            self.close_bar();
+        } else {
+            self.stop_waiting();
+            self.call();
+        }
+    }
+
     fn tray(self: &Rc<Self>, order: tray::Order) {
         match order {
-            tray::Order::Talk => self.open_bar(),
+            tray::Order::Talk => self.toggle(),
+            tray::Order::Welcome => self.greet(),
             tray::Order::Settings => self.open_settings(None),
             tray::Order::Stop if self.model.borrow().running => self.interrupt(""),
             tray::Order::Stop => self.tts.stop(),
@@ -872,17 +1263,17 @@ impl App {
                 self.places.replace(places.collect());
                 self.apply_region();
             }
-            "submit" => self.submit(message["text"].as_str().unwrap_or("").to_owned()),
+            "submit" => self.submit(message["text"].as_str().unwrap_or("").to_owned(), By::Keys),
             "typed" if self.model.borrow().listening => {
                 self.end_voice();
-                self.model.borrow_mut().status.clear();
+                self.model.borrow_mut().status = self.say("Hazır. Konuşun veya yazın.", "Ready. Speak or type.");
                 self.draw();
             }
             "speak" => {
                 if self.model.borrow().listening {
                     self.model.borrow().stop_voice.store(true, Ordering::Relaxed);
                 } else {
-                    self.start_voice(false);
+                    self.open_ear(Ear::Request);
                 }
             }
             "close_bar" => {
@@ -896,10 +1287,8 @@ impl App {
                 if self.model.borrow().running {
                     self.interrupt("");
                 } else {
-                    self.end_voice();
                     self.cancel("pill");
-                    self.model.borrow_mut().pill = None;
-                    self.draw();
+                    self.stop_waiting();
                 }
             }
             "approve" => self.approve(true),
@@ -938,11 +1327,42 @@ impl App {
             let Some(app) = app.upgrade() else { return };
             let is_ready = app.model.borrow().cfg.is_ready();
             if !is_ready {
-                app.open_settings(Some("provider"));
+                app.greet();
             } else {
                 app.draw_settings();
             }
+            app.rest();
         });
+    }
+
+    /// The first settings, one after the other.
+    fn greet(self: &Rc<Self>) {
+        self.model.borrow_mut().greets = true;
+        self.open_settings(Some("provider"));
+        self.draw_settings();
+    }
+
+    /// The one that Settings shows: chosen, and maybe not saved yet.
+    fn shown(&self) -> Config {
+        let m = self.model.borrow();
+        m.draft.as_ref().unwrap_or(&m.cfg).clone()
+    }
+
+    /// Changes only what Settings shows, until it is saved.
+    fn edit(&self, change: impl FnOnce(&mut Config)) {
+        let mut shown = self.shown();
+        change(&mut shown);
+        let mut m = self.model.borrow_mut();
+        let about = |c: &Config| (c.provider, c.model.clone(), c.api_base.clone(), c.agent_command.clone());
+        m.draft = (about(&shown) != about(&m.cfg)).then_some(shown);
+    }
+
+    fn keep_draft(&self) -> Result<(), String> {
+        let mut m = self.model.borrow_mut();
+        if let Some(draft) = m.draft.take() {
+            m.cfg = Config { provider: draft.provider, model: draft.model, api_base: draft.api_base, agent_command: draft.agent_command, api_key_override: draft.api_key_override, ..m.cfg.clone() };
+        }
+        m.cfg.save()
     }
 
     pub fn open_settings(self: &Rc<Self>, section: Option<&str>) {
@@ -979,6 +1399,8 @@ impl App {
         window.connect_destroy(move |_| {
             if let Some(app) = app.upgrade() {
                 app.settings.replace(None);
+                let mut m = app.model.borrow_mut();
+                (m.draft, m.greets) = (None, false);
             }
         });
         let first = section.unwrap_or("provider").to_owned();
@@ -995,7 +1417,7 @@ impl App {
     fn draw_settings(&self) {
         let Some((_, view)) = &*self.settings.borrow() else { return };
         let m = self.model.borrow();
-        let c = &m.cfg;
+        let c = m.draft.as_ref().unwrap_or(&m.cfg);
         let of_plan = chatgpt::models();
         let mut presets: Vec<_> = PRESET_MODELS
             .iter()
@@ -1016,7 +1438,14 @@ impl App {
             "has_key": c.resolve_api_key().is_some(),
             "plan": {"in": signed_in, "email": email, "waits": self.signing.borrow().is_some()},
             "program": program.map(|p| json!({"name": p.run.first(), "sign_in": p.sign_in, "is_there": outside::is_installed(c), "command": c.agent_command})),
-            "mode": c.mode, "safety": c.safety, "voice_input": c.voice_input, "hears": c.model_supports_audio(),
+            "unsaved": m.draft.is_some(), "greets": m.greets,
+            "asks": Ask::ALL.map(|a| json!({"id": a, "on": c.asks_before.contains(&a)})), "every_step": c.safety == SafetyMode::AskEveryStep,
+            "asks_changed": c.asks_before.len() != Ask::DEFAULT.len() || Ask::DEFAULT.iter().any(|a| !c.asks_before.contains(a)),
+            "paste": c.paste, "speech_language": c.speech_language, "follow_up": c.follow_up, "follow_up_seconds": c.follow_up_seconds,
+            "lower_sound": c.lower_sound, "keep_voice": c.keep_voice, "words": c.words, "wake": c.wake, "wake_names": c.wake_names,
+            "voice_size": std::fs::metadata(voice::path()).map_or(0, |f| f.len() / 1_000_000), "computer": computer(),
+            "default_shortcut": Config::default().global_shortcut, "tests_microphone": m.ear == Ear::Test && !m.stop_voice.load(Ordering::Relaxed),
+            "mode": c.mode, "voice_input": c.voice_input, "hears": c.model_supports_audio(),
             "voice_reply": c.voice_reply, "language": c.language, "max_steps": c.max_steps,
             "shortcut": c.global_shortcut, "refused": *self.refused_shortcut.borrow(),
             "theme": c.theme, "show_marks": c.show_marks,
@@ -1065,8 +1494,18 @@ impl App {
                 return self.notice("forget", true, &done);
             }
             "quit" => return self.quit(),
-            "key" => return self.save_key(text),
-            "test" => return self.test(),
+            "key" => return self.save_provider(text),
+            "greet" => return self.greet(),
+            "sound_settings" => return self.open_sound_settings(),
+            "test_microphone" => {
+                if self.model.borrow().running || !hears() {
+                    return;
+                }
+                let speak = self.say("Bir şey söyleyin…", "Say something…");
+                self.notice("microphone", true, &speak);
+                self.open_ear(Ear::Test);
+                return self.draw_settings();
+            }
             "sign_in" => return self.sign_in(on),
             "sign_out" => return self.sign_out(),
             "usage" => return drop(crate::desktop::browse("https://chatgpt.com/settings/usage")),
@@ -1083,12 +1522,12 @@ impl App {
             }
             _ => {}
         }
-        {
-            let mut m = self.model.borrow_mut();
-            let c = &mut m.cfg;
-            let from_json = |v: &Value| v.clone();
-            match kind {
-                "provider" => {
+        if matches!(kind, "provider" | "model" | "api_base" | "agent_command") {
+            self.edit(|c| match kind {
+                "model" => c.model = text.clone(),
+                "api_base" => c.api_base = text.clone(),
+                "agent_command" => c.agent_command = text.clone(),
+                _ => {
                     if let Some(provider) = Provider::from_id(&text).filter(|p| *p != c.provider) {
                         c.provider = provider;
                         c.api_base.clear();
@@ -1096,22 +1535,54 @@ impl App {
                         c.model = PRESET_MODELS.iter().find(|p| p.provider == provider).map_or(String::new(), |p| p.id.into());
                     }
                 }
-                "model" => c.model = text.clone(),
-                "api_base" => c.api_base = text.clone(),
-                "agent_command" => c.agent_command = text.clone(),
+            });
+            // Back at the saved one, all of it is as it was saved.
+            if kind == "provider" && self.shown().provider == self.model.borrow().cfg.provider {
+                self.model.borrow_mut().draft = None;
+            }
+            if kind == "provider" {
+                self.notice("key", true, "");
+                // It may already have a key in the keyring.
+                let provider = self.shown().provider;
+                self.later(async move { secrets::load(provider.id()).await }, |app, ()| {
+                    app.draw_settings();
+                    app.load_models();
+                });
+            }
+            return self.draw_settings();
+        }
+        {
+            let mut m = self.model.borrow_mut();
+            let c = &mut m.cfg;
+            let from_json = |v: &Value| v.clone();
+            match kind {
                 "mode" => c.mode = serde_json::from_value(from_json(&message["value"])).unwrap_or(AgentMode::Act),
-                "safety" => c.safety = serde_json::from_value(from_json(&message["value"])).unwrap_or(SafetyMode::AskRisky),
+                "every_step" => c.safety = if on { SafetyMode::AskEveryStep } else { SafetyMode::AskRisky },
+                "asks_default" => c.asks_before = Ask::DEFAULT.to_vec(),
+                "ask" => {
+                    if let Ok(ask) = serde_json::from_value::<Ask>(message["about"].clone()) {
+                        c.asks_before.retain(|a| *a != ask);
+                        if on {
+                            c.asks_before.push(ask);
+                        }
+                    }
+                }
+                "paste" => c.paste = text == "paste",
+                "speech_language" => c.speech_language = text.clone(),
+                "follow_up" => c.follow_up = on,
+                "follow_up_seconds" => c.follow_up_seconds = text.parse().unwrap_or(60).clamp(10, 300),
+                "lower_sound" => c.lower_sound = on,
+                "keep_voice" => c.keep_voice = on,
+                "words" => c.words = text.chars().take(400).collect(),
+                "wake" => c.wake = on,
+                // With none left there is nothing to call it by.
+                "wake_names" => c.wake_names = if text.is_empty() { crate::config::NAMES.into() } else { text.chars().take(200).collect() },
                 "voice_input" => c.voice_input = serde_json::from_value(from_json(&message["value"])).unwrap_or(VoiceInputMode::LocalWhisper),
                 "voice_reply" => c.voice_reply = on,
                 "show_marks" => c.show_marks = on,
                 "theme" => c.theme = text.clone(),
                 "max_steps" => c.max_steps = message["value"].as_u64().unwrap_or(25).clamp(1, 100) as usize,
-                "language" => {
-                    c.language = text.clone();
-                    if let Ok(mut language) = self.language.write() {
-                        *language = text.clone();
-                    }
-                }
+                "language" => c.language = text.clone(),
                 "shortcut" if crate::desktop::shortcuts::qt_key(&text).is_some() => {
                     c.global_shortcut = text.clone();
                     self.refused_shortcut.replace(None);
@@ -1126,13 +1597,19 @@ impl App {
         if let Err(e) = saved {
             self.notice("save", false, &e);
         }
-        if kind == "provider" {
-            // It may already have a key in the keyring.
-            let provider = self.model.borrow().cfg.provider;
-            self.later(async move { secrets::load(provider.id()).await }, |app, ()| {
-                app.draw_settings();
-                app.load_models();
-            });
+        let (speech, look) = { let m = self.model.borrow(); (speech_of(&m.cfg), look_of(&m.cfg)) };
+        if let Ok(mut now) = self.speech.write() {
+            *now = speech;
+        }
+        self.tray_look.send_if_modified(|now| { let is_new = *now != look; *now = look; is_new });
+        if matches!(kind, "wake" | "wake_names") {
+            let m = self.model.borrow();
+            let listens = m.ear == Ear::Name;
+            drop(m);
+            if listens {
+                self.end_voice();
+            }
+            self.rest();
         }
         self.draw_settings();
         self.draw();
@@ -1152,7 +1629,7 @@ impl App {
 
     /// The models of the account that is signed in.
     fn load_models(self: &Rc<Self>) {
-        if self.model.borrow().cfg.provider != Provider::ChatGpt || !chatgpt::who().0 || !chatgpt::models().is_empty() {
+        if self.shown().provider != Provider::ChatGpt || !chatgpt::who().0 || !chatgpt::models().is_empty() {
             return;
         }
         self.later(chatgpt_plan(|plan| async move { plan.load_models().await }), |app, loaded| {
@@ -1161,11 +1638,14 @@ impl App {
             }
             // The one that was chosen may not be in this plan.
             let models = chatgpt::models();
-            let chosen = app.model.borrow().cfg.wire_model();
+            let chosen = app.shown().wire_model();
             if !models.is_empty() && !models.iter().any(|m| m.0 == chosen) {
                 let quick = models.iter().find(|m| m.0.contains("luna")).unwrap_or(&models[0]);
-                app.model.borrow_mut().cfg.model = quick.0.clone();
-                let _ = app.model.borrow().cfg.save();
+                let is_saved = app.model.borrow().draft.is_none();
+                app.edit(|c| c.model = quick.0.clone());
+                if is_saved {
+                    let _ = app.keep_draft();
+                }
             }
             app.draw_settings();
         });
@@ -1186,6 +1666,9 @@ impl App {
             app.signing.replace(None);
             match ended {
                 Ok(_) => {
+                    // Signing in to it is choosing it.
+                    app.edit(|c| c.provider = Provider::ChatGpt);
+                    let _ = app.keep_draft();
                     let text = app.say("İstekler artık ChatGPT planınızdan harcanır.", "Requests now use your ChatGPT plan.");
                     app.notice("key", true, &text);
                     app.load_models();
@@ -1210,24 +1693,54 @@ impl App {
         });
     }
 
-    fn save_key(self: &Rc<Self>, key: String) {
-        if key.is_empty() {
-            return self.test();
+    /// All of it or nothing, and then the test.
+    fn save_provider(self: &Rc<Self>, key: String) {
+        let shown = self.shown();
+        let provider = shown.provider;
+        let is_near = ["http://localhost", "http://127.0.0.1", "http://[::1]"].iter().any(|h| shown.api_base.starts_with(h));
+        let refusal = if shown.model.trim().is_empty() && !provider.is_program() {
+            self.say("Kaydetmeden önce modeli seçin veya yazın.", "Choose or enter the model before saving.")
+        } else if !(shown.api_base.is_empty() || shown.api_base.starts_with("https://") || is_near) || shown.api_base.contains(' ') {
+            self.say("Bu adres olmaz. Boşluksuz https:// kullanın; http:// yalnız bu bilgisayar için.", "Address not accepted. Use https://, without spaces. http:// only works for this computer.")
+        } else if provider == Provider::OtherAgent && shown.agent_command.trim().is_empty() {
+            self.say("Programın komutunu yazın.", "Enter the command of the program.")
+        } else if key.is_empty() && provider.env_key_name().is_some() && provider != Provider::Custom && shown.resolve_api_key().is_none() {
+            self.say("Önce anahtarı yapıştırın.", "Paste the key first.")
+        } else {
+            String::new()
+        };
+        if !refusal.is_empty() {
+            return self.notice("key", false, &refusal);
         }
-        let provider = self.model.borrow().cfg.provider;
-        let kept = key.clone();
-        self.later(async move { secrets::save(provider.id(), provider.label(), &key).await }, move |app, saved| {
-            let mut m = app.model.borrow_mut();
+        let given = key.clone();
+        let save = async move { if given.is_empty() { Ok(()) } else { secrets::save(provider.id(), provider.label(), &given).await.map_err(|e| e.to_string()) } };
+        self.later(save, move |app, saved| {
+            // Another one was chosen meanwhile.
+            if app.shown().provider != provider {
+                return;
+            }
             // Without a keyring it is kept in the file of the settings, which only this person can read.
-            m.cfg.api_key_override = saved.is_err().then_some(kept);
-            let stored = m.cfg.save();
-            drop(m);
-            if let Err(e) = stored {
+            if !key.is_empty() {
+                let mut m = app.model.borrow_mut();
+                let kept = saved.is_err().then_some(key);
+                match &mut m.draft {
+                    Some(draft) => draft.api_key_override = kept,
+                    None => m.cfg.api_key_override = kept,
+                }
+            }
+            if let Err(e) = app.keep_draft() {
                 return app.notice("key", false, &e);
             }
             app.draw_settings();
             app.test();
         });
+    }
+
+    fn open_sound_settings(&self) {
+        let known: [&[&str]; 4] = [&["systemsettings", "kcm_pulseaudio"], &["systemsettings5", "kcm_pulseaudio"], &["gnome-control-center", "sound"], &["pavucontrol"]];
+        if let Some(command) = known.iter().find(|c| glib::find_program_in_path(c[0]).is_some()) {
+            let _ = std::process::Command::new(command[0]).args(&command[1..]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+        }
     }
 
     fn test(self: &Rc<Self>) {
@@ -1265,6 +1778,14 @@ pub fn show_settings() {
     if let Some(app) = CURRENT.with_borrow(Weak::upgrade) {
         app.open_settings(None);
     }
+}
+
+/// Its processor, its memory and its system.
+fn computer() -> String {
+    let read = |file: &str| std::fs::read_to_string(file).unwrap_or_default();
+    let value = |text: &str, name: &str| text.lines().find_map(|l| l.strip_prefix(name)).map(|v| v.trim_matches([' ', '\t', ':', '=', '"']).to_owned()).unwrap_or_default();
+    let memory = value(&read("/proc/meminfo"), "MemTotal").trim_end_matches(" kB").parse::<f64>().unwrap_or(0.0) / 1_048_576.0;
+    format!("{}, {:.0} GB, {}", value(&read("/proc/cpuinfo"), "model name"), memory, value(&read("/etc/os-release"), "PRETTY_NAME"))
 }
 
 fn autostart() -> Option<std::path::PathBuf> {

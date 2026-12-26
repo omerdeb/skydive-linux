@@ -142,6 +142,42 @@ pub enum SafetyMode {
     Autonomous,
 }
 
+/// What is asked about before it is done, each chosen by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ask {
+    Send,
+    Pay,
+    Delete,
+    Trash,
+    Close,
+    Copy,
+    System,
+    Passwords,
+}
+
+impl Ask {
+    pub const ALL: [Self; 8] = [Self::Send, Self::Pay, Self::Delete, Self::Trash, Self::Close, Self::Copy, Self::System, Self::Passwords];
+    pub const DEFAULT: [Self; 5] = [Self::Send, Self::Pay, Self::Delete, Self::Trash, Self::Passwords];
+
+    /// The person said it with their own mouth, which anybody near can do too: what cannot be undone takes a click.
+    pub fn by_voice(self) -> ByVoice {
+        match self {
+            Self::Send | Self::Pay => ByVoice::WithName,
+            Self::Delete | Self::System | Self::Passwords => ByVoice::No,
+            Self::Trash | Self::Close | Self::Copy => ByVoice::Yes,
+        }
+    }
+}
+
+/// Whether a question may be answered yes by voice. No always may.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ByVoice {
+    Yes,
+    WithName,
+    No,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VoiceInputMode {
@@ -196,9 +232,24 @@ pub struct Config {
     pub api_key_override: Option<String>,
     pub mode: AgentMode,
     pub safety: SafetyMode,
+    pub asks_before: Vec<Ask>,
+    /// Texts are put in at once, not typed.
+    pub paste: bool,
     pub voice_input: VoiceInputMode,
     pub voice_reply: bool,
     pub language: String,
+    /// "tr", "en" or "auto"; empty is the one of the app.
+    pub speech_language: String,
+    /// The microphone stays open after a request that was said, for this many seconds.
+    pub follow_up: bool,
+    pub follow_up_seconds: u64,
+    pub lower_sound: bool,
+    pub keep_voice: bool,
+    /// Names the recognizer gets wrong.
+    pub words: String,
+    /// Listens for its name while nothing is asked.
+    pub wake: bool,
+    pub wake_names: String,
     pub max_steps: usize,
     pub portal_restore_token: Option<String>,
     /// "system", "light" or "dark".
@@ -206,6 +257,8 @@ pub struct Config {
     pub show_marks: bool,
     pub global_shortcut: String,
 }
+
+pub const NAMES: &str = "Skydive, Hey Skydive";
 
 impl Default for Config {
     fn default() -> Self {
@@ -217,9 +270,19 @@ impl Default for Config {
             api_key_override: None,
             mode: AgentMode::Act,
             safety: SafetyMode::AskRisky,
+            asks_before: Ask::DEFAULT.to_vec(),
+            paste: false,
             voice_input: VoiceInputMode::LocalWhisper,
             voice_reply: false,
             language: "tr".into(),
+            speech_language: String::new(),
+            follow_up: true,
+            follow_up_seconds: 60,
+            lower_sound: true,
+            keep_voice: false,
+            words: String::new(),
+            wake: false,
+            wake_names: NAMES.into(),
             max_steps: 25,
             portal_restore_token: None,
             theme: "system".into(),
@@ -249,6 +312,12 @@ impl Config {
         if cfg.max_steps == 0 || cfg.max_steps > 100 {
             cfg.max_steps = 25;
         }
+        // "Do not ask" is now nothing in the list.
+        if cfg.safety == SafetyMode::Autonomous {
+            cfg.safety = SafetyMode::AskRisky;
+            cfg.asks_before.clear();
+        }
+        cfg.follow_up_seconds = cfg.follow_up_seconds.clamp(10, 300);
         // Left empty, a program takes its own.
         if cfg.model.trim().is_empty() && !cfg.provider.is_program() {
             cfg.model = DEFAULT_MODEL.into();
@@ -274,6 +343,10 @@ impl Config {
                 self.api_base = base.to_owned();
             }
         }
+    }
+
+    pub fn names(&self) -> Vec<String> {
+        self.wake_names.split(',').map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()).collect()
     }
 
     pub fn save(&self) -> Result<(), String> {

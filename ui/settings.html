@@ -61,6 +61,17 @@ input[type=text]:focus, input[type=password]:focus { border-color: var(--accent)
 .switch:checked { background: var(--accent); } .switch:checked::after { transform: translateX(20px); }
 label.row input[type=radio] { -webkit-appearance: none; appearance: none; width: 20px; height: 20px; border-radius: 10px; border: 2px solid var(--faint); flex: none; }
 label.row input[type=radio]:checked { border: 6px solid var(--accent); background: #fff; }
+kbd { font: 600 13px system-ui, sans-serif; display: inline-block; min-width: 32px; padding: 5px 10px; border-radius: 8px; background: var(--button); box-shadow: 0 1px 0 1px var(--edge); text-align: center; }
+.keys { display: flex; gap: 7px; }
+.badge { font-size: 11.5px; font-weight: 600; color: var(--faint); background: var(--button); border-radius: 6px; padding: 2px 7px; margin-left: 8px; }
+.sample { width: 74px; height: 44px; border-radius: 8px; flex: none; display: grid; place-items: center; background: linear-gradient(135deg, #5c7fae, #a77f9f); }
+.sample i { width: 52px; height: 14px; border-radius: 7px; background: #232327; box-shadow: 0 1px 3px rgb(0 0 0 / .35); }
+.sample.light-one i { background: #fafafb; } .sample.system i { background: linear-gradient(100deg, #fafafb 50%, #232327 50%); }
+.foot { display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding-top: 12px; }
+.foot .status { flex: 1; text-align: left; max-width: none; color: var(--faint); }
+.hello { background: var(--card); border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; }
+.hello strong { display: block; font-size: 16px; margin-bottom: 4px; }
+.hello p { color: var(--faint); }
 code { font: 12.5px ui-monospace, monospace; user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
@@ -105,6 +116,7 @@ const note = text => el('p', {className: 'note'}, text);
 const heading = text => el('h2', {}, text);
 const push = (text, work, look = '') => el('button', {className: `push ${look}`, onclick: work}, text);
 const toggle = (type, on, name) => el('input', {type: 'checkbox', className: 'switch', role: 'switch', checked: on, ariaLabel: name, onchange: e => say(type, e.target.checked)});
+const asleep = (type, on, name) => el('input', {type: 'checkbox', className: 'switch', role: 'switch', checked: !on, ariaLabel: name, onchange: e => say(type, !e.target.checked)});
 const status = (good, text) => el('span', {className: `status ${good ? 'good' : 'bad'}`}, text);
 const notice = about => notices[about] ? el('p', {className: `note ${notices[about].good ? '' : 'bad'}`, role: 'status'}, notices[about].text) : null;
 const list = (type, value, items, name) => {
@@ -122,13 +134,16 @@ const choice = (type, value, items) => group(...items.map(([v, title, detail]) =
 const field = (type, value, hint, name) => el('input', {type: 'text', value, placeholder: hint, ariaLabel: name, spellcheck: false, onchange: e => say(type, e.target.value)});
 const model = label => s.turkish ? label : label.replace('Hızlı', 'Fast').replace('En güçlü', 'Strongest').replace('Güçlü', 'Strong').replace('Ses + Görsel', 'Voice + Vision').replace('Yerel', 'Local').replace('Görsel', 'Vision').replace('Özel', 'Custom').replace('Dengeli', 'Balanced').replace('Başka program', 'Another program');
 
+const unsaved = () => s.unsaved || typed.key ? t('Henüz kaydedilmedi', 'Not saved yet') : '';
+const caps = keys => keys.split('+').map(k => ({CTRL: 'Ctrl', ALT: 'Alt', SHIFT: 'Shift', META: 'Meta', SPACE: t('Boşluk', 'Space')})[k.toUpperCase()] ?? k.toUpperCase());
+
 const PAGES = {
   provider() {
     const presets = s.presets.filter(p => p.provider === s.provider);
     const known = presets.some(p => p.id === s.model);
     const chosen = s.providers.find(p => p.id === s.provider);
     const key = el('input', {type: 'password', value: typed.key ?? '', autocomplete: 'off', ariaLabel: t('API anahtarı', 'API key'),
-      placeholder: s.has_key ? t('Kayıtlı', 'Saved') : t('Anahtarı yapıştırın', 'Paste the key'), oninput: e => { typed.key = e.target.value; }, onkeydown: e => e.key === 'Enter' && save()});
+      placeholder: s.has_key ? t('Kayıtlı', 'Saved') : t('Anahtarı yapıştırın', 'Paste the key'), oninput: e => { typed.key = e.target.value; $('unsaved').textContent = unsaved(); }, onkeydown: e => e.key === 'Enter' && save()});
     const plan = s.provider === 'chatgpt', p = s.program;
     const enter = push(t('ChatGPT ile devam et', 'Continue with ChatGPT'), () => say('sign_in', false), 'gpt');
     const logo = icon(CHATGPT);
@@ -140,6 +155,9 @@ const PAGES = {
       : row(t('ChatGPT hesabı', 'ChatGPT account'), t('Anahtar gerekmez, planınızdan harcar', 'No key needed: it uses your plan'), s.plan.email ? push(t('Başka hesap', 'Another account'), () => say('sign_in', true)) : null, enter);
     const save = () => { say('key', key.value); typed.key = ''; key.value = ''; };
     return [
+      s.greets ? el('div', {className: 'hello'}, el('strong', {}, t('Skydive’a hoş geldiniz', 'Welcome to Skydive')),
+        el('p', {}, t(`Önce yapay zekânızı seçip kaydedin. Sonra ${caps(s.shortcut).join('+')} ile çağırın: hemen konuşun veya yazın.`, `Choose your AI and save it. Then call it with ${caps(s.shortcut).join('+')}: speak right away, or type.`)),
+        el('div', {className: 'foot'}, push(t('Sesi ayarla', 'Set up the voice'), () => go('voice')))) : null,
       about(t('İsteklerinizi anlayan yapay zekâ. Uygulama açmak gibi basit komutlar onsuz da çalışır.', 'The AI that understands what you ask. Simple commands such as opening an app work without it.')),
       group(
         row(t('Sağlayıcı', 'Provider'), '', list('provider', s.provider, s.providers.map(p => [p.id, model(p.label), p.isPlan ? t('Abonelikler', 'Subscriptions') : t('API anahtarı ve yerel', 'API key and local')]), t('Sağlayıcı', 'Provider'))),
@@ -152,15 +170,28 @@ const PAGES = {
         plan || p ? null : row(t('Adres', 'Address'), t('Boşsa sağlayıcının kendi adresi', 'Empty means the provider’s own'), field('api_base', s.api_base, s.default_base, t('Adres', 'Address'))),
         chosen?.needsKey ? row(t('API anahtarı', 'API key'), '', key) : null,
       ),
-      plan && !s.plan.in ? null : el('div', {className: 'row', style: 'padding:12px 0 0;justify-content:flex-end'}, push(chosen?.needsKey ? t('Kaydet ve dene', 'Save and try') : t('Dene', 'Try'), save, 'main')),
+      el('div', {className: 'foot'}, el('span', {className: 'status', id: 'unsaved'}, unsaved()), plan && !s.plan.in ? null : push(t('Kaydet ve dene', 'Save and try'), save, 'main')),
       notice('key'),
     ];
   },
   voice: () => [
     group(
-      row(t('Mikrofon', 'Microphone'), '', status(s.has_microphone, s.has_microphone ? t('Hazır', 'Ready') : t('parec bulunamadı', 'parec is missing'))),
       row(t('Konuşma modeli', 'Speech model'), 'Whisper large-v3-turbo', status(s.has_voice, s.has_voice ? t('Hazır', 'Ready') : t('Model dosyası yok', 'The model file is missing'))),
-      row(t('Yanıtları seslendir', 'Read answers aloud'), '', toggle('voice_reply', s.voice_reply, t('Yanıtları seslendir', 'Read answers aloud'))),
+      row(t('Konuşma dili', 'Speech language'), '', list('speech_language', s.speech_language, [['', t('Uygulamayla aynı', 'Same as the app')], ['tr', 'Türkçe'], ['en', 'English'], ['auto', t('Kendisi anlasın', 'Detect it')]], t('Konuşma dili', 'Speech language'))),
+      row(t('Kullandığınız kelimeler', 'Words you use'), t('Yanlış yazdığı adlar, virgülle', 'Names it writes wrong, with commas'), field('words', s.words, t('Örn. Spotify, Ayşe', 'E.g. Spotify, Ayşe'), t('Kullandığınız kelimeler', 'Words you use'))),
+    ),
+    heading(t('Konuşma', 'Conversation')),
+    group(
+      row(t('Konuşmayı sürdür', 'Keep the conversation going'), t('Sesli bir istekten sonra mikrofon bir süre açık kalır', 'After a spoken request the microphone stays open for a while'), toggle('follow_up', s.follow_up, t('Konuşmayı sürdür', 'Keep the conversation going'))),
+      s.follow_up ? row(t('Ne kadar beklesin', 'How long it waits'), '', list('follow_up_seconds', String(s.follow_up_seconds), [...new Set([15, 30, 60, 120, 300, s.follow_up_seconds])].sort((a, b) => a - b).map(n => [String(n), n % 60 ? t(`${n} saniye`, `${n} seconds`) : t(`${n / 60} dakika`, n === 60 ? '1 minute' : `${n / 60} minutes`)]), t('Ne kadar beklesin', 'How long it waits'))) : null,
+      row(t('Konuşurken sesi kıs', 'Lower the sound while you speak'), t('Hoparlörden çalan ses kısılır, sonra geri açılır', 'What plays from the speakers is turned down, then back up'), toggle('lower_sound', s.lower_sound, t('Konuşurken sesi kıs', 'Lower the sound while you speak'))),
+      row(t('Sessiz mod', 'Silent mode'), t('Yanıtlar yalnız yazılır, okunmaz', 'Answers are written, not read aloud'), asleep('voice_reply', s.voice_reply, t('Sessiz mod', 'Silent mode'))),
+    ),
+    heading(t('Adıyla çağırma', 'Calling it by name')),
+    group(
+      row(t('Adını söyleyince dinle', 'Listen when you say its name'), t('Mikrofon hep açık kalır; ses bu bilgisayardan çıkmaz', 'The microphone stays open; the sound never leaves this computer'), toggle('wake', s.wake, t('Adını söyleyince dinle', 'Listen when you say its name'))),
+      s.wake ? row(t('Adları', 'Its names'), t('Virgülle ayırın', 'With commas'), field('wake_names', s.wake_names, 'Skydive', t('Adları', 'Its names'))) : null,
+      s.wake ? null : row(t('Sesi hep hazır tut', 'Keep the voice ready'), t(`İlk söz de beklemez, ${size()} bellek tutar`, `The first words do not wait either; takes ${size()} of memory`), toggle('keep_voice', s.keep_voice, t('Sesi hep hazır tut', 'Keep the voice ready'))),
     ),
     heading(t('Konuşmanız nasıl anlaşılsın', 'How your voice is understood')),
     choice('voice_input', s.voice_input, [
@@ -169,9 +200,11 @@ const PAGES = {
     ]),
   ],
   shortcut: () => [
-    about(t('Kısa basınca çubuk açılır. Basılı tutunca dinler, bırakınca gönderir. Çalışırken basınca durdurur.', 'Tap to open the bar. Hold to speak, let go to send. While it works, press to stop it.')),
-    group(row(t('Kısayol', 'Shortcut'), '', recorder())),
-    s.refused ? el('p', {className: 'note bad'}, s.refused) : null,
+    about(t('Basınca çubuk açılır ve dinlemeye başlar. Konuşun, yazın ya da basılı tutup bırakınca gönderin. Yeniden basınca kapanır; çalışırken basınca durdurur ve yeni isteğinizi dinler.',
+      'Press it: the bar opens, already listening. Speak, type, or hold it and let go to send. Press again to close. While it works, press to stop it and ask for something else.')),
+    group(row(t('Kısayol', 'Shortcut'), '', el('span', {className: 'keys'}, ...caps(s.shortcut).map(k => el('kbd', {}, k))), recorder())),
+    s.refused ? el('p', {className: 'note bad', role: 'status'}, s.refused) : null,
+    s.shortcut.toUpperCase() === s.default_shortcut.toUpperCase() ? null : el('div', {className: 'foot'}, push(t('Varsayılana dön', 'Back to the default'), () => say('shortcut', s.default_shortcut))),
   ],
   actions: () => [
     choice('mode', s.mode, [
@@ -179,24 +212,52 @@ const PAGES = {
       ['guide', t('Göster', 'Show me'), t('Hiçbir şeye dokunmaz, nereye basacağınızı ekranda gösterir.', 'Touches nothing; shows on the screen where to press.')],
       ['dry_run', t('Önizle', 'Preview'), t('Ne yapacağını söyler, yapmaz.', 'Says what it would do, and does not do it.')],
     ]),
+    heading(t('Yazma', 'Typing')),
+    choice('paste', s.paste ? 'paste' : 'type', [
+      ['type', t('Hızlı yaz', 'Type fast'), t('Klavyeyle yazar, klavyede olmayan harfleri yapıştırır.', 'Types with the keyboard and pastes the letters it does not have.')],
+      ['paste', t('Yalnız yapıştır', 'Paste only'), t('Metni bir kerede koyar, sonra panonuzu geri verir.', 'Puts the text in at once, then gives your clipboard back.')],
+    ]),
     heading(t('Sınır', 'Limit')),
     group(row(t('Bir istekte en çok adım', 'Most steps in one request'), '', limit())),
   ],
-  confirmations: () => [
-    about(t('Terminal komutları her zaman sorulur. Yanıt gelmezse yapılmaz.', 'Terminal commands are always asked about. No answer means no.')),
-    choice('safety', s.safety, [
-      ['ask_risky', t('Riskli işlemlerde sor', 'Ask when it is risky'), t('Silme, gönderme, ödeme ve paylaşma', 'Deleting, sending, paying and sharing')],
-      ['ask_every_step', t('Her adımda sor', 'Ask at every step'), t('Hiçbir şey siz onaylamadan yapılmaz.', 'Nothing is done before you confirm it.')],
-      ['autonomous', t('Sorma', 'Do not ask'), t('Terminal komutları dışında hepsini kendi yapar.', 'It does everything but terminal commands by itself.')],
-    ]),
-  ],
+  confirmations: () => {
+    const asks = {
+      send: [t('Göndermek veya yayınlamak', 'Sending or publishing'), t('Mesaj, e-posta, paylaşım', 'Messages, mail, posts')],
+      pay: [t('Ödemek veya satın almak', 'Paying or buying'), ''],
+      delete: [t('Kalıcı olarak silmek', 'Deleting for good'), t('Çöpü boşaltmak da', 'Emptying the trash too')],
+      trash: [t('Çöpe taşımak', 'Moving to the trash'), ''],
+      close: [t('Pencere kapatmak veya uygulamadan çıkmak', 'Closing a window or quitting an app'), ''],
+      copy: [t('Kopyalamak ve yapıştırmak', 'Copying and pasting'), ''],
+      system: [t('Terminali veya sistem ayarlarını açmak', 'Opening a terminal or the system settings'), ''],
+      passwords: [t('Şifreler ve kurulum programları', 'Passwords and installers'), ''],
+    };
+    return [
+      about(t('Şunlardan önce sorar. Yanıt gelmezse yapmaz.', 'It asks before these. No answer means no.')),
+      group(...s.asks.map(a => row(...asks[a.id], el('input', {type: 'checkbox', className: 'switch', role: 'switch', checked: a.on, ariaLabel: asks[a.id][0], onchange: e => say('ask', e.target.checked, {about: a.id})})))),
+      s.asks_changed ? el('div', {className: 'foot'}, push(t('Varsayılanı geri yükle', 'Restore the default'), () => say('asks_default'))) : null,
+      heading(t('Hepsi için', 'For everything')),
+      group(
+        row(t('Her adımda sor', 'Ask at every step'), t('Hiçbir şey siz onaylamadan yapılmaz', 'Nothing is done before you confirm it'), toggle('every_step', s.every_step, t('Her adımda sor', 'Ask at every step'))),
+        row(t('Terminal komutları', 'Terminal commands'), t('Kapatılamaz, sesle onaylanamaz', 'Cannot be turned off, or confirmed by voice'), el('span', {className: 'status'}, t('Her zaman sorulur', 'Always asked'))),
+        row(t('Şifre alanları ve kilitli ekran', 'Password fields and the locked screen'), '', el('span', {className: 'status'}, t('Her zaman engelli', 'Always blocked'))),
+      ),
+    ];
+  },
   appearance: () => [
-    group(
-      row(t('Tema', 'Theme'), '', list('theme', s.theme, [['system', t('Sistemle aynı', 'Same as the system')], ['light', t('Açık', 'Light')], ['dark', t('Koyu', 'Dark')]], t('Tema', 'Theme'))),
-      row(t('Ekranda göster', 'Show on the screen'), t('Bastığı yeri çerçeve ve imleçle gösterir', 'Marks where it presses with a frame and an arrow'), toggle('show_marks', s.show_marks, t('Ekranda göster', 'Show on the screen'))),
-    ),
+    group(...[['system', t('Sistemle aynı', 'Same as the system'), 'system'], ['dark', t('Koyu', 'Dark'), ''], ['light', t('Açık', 'Light'), 'light-one']].map(([v, title, look]) =>
+      el('label', {className: 'row'}, el('input', {type: 'radio', name: 'theme', checked: v === s.theme, ariaLabel: title, onchange: () => say('theme', v)}),
+        el('div', {className: 'what'}, title, v === 'system' ? el('span', {className: 'badge'}, t('Varsayılan', 'Default')) : null), el('span', {className: `sample ${look}`}, el('i'))))),
+    heading(t('Çalışırken', 'While it works')),
+    group(row(t('Ekranda göster', 'Show on the screen'), t('Bastığı yeri çerçeve ve kendi imleciyle gösterir', 'Marks where it presses with a frame and its own arrow'), toggle('show_marks', s.show_marks, t('Ekranda göster', 'Show on the screen')))),
   ],
   permissions: () => [
+    group(
+      row(t('Mikrofon', 'Microphone'), t('Beş saniye dinler ve duyduğunu yazar', 'Listens for five seconds and writes what it heard'), s.has_microphone && s.has_voice
+        ? push(s.tests_microphone ? t('Dinliyor…', 'Listening…') : t('Dene', 'Test'), () => say('test_microphone'), s.tests_microphone ? 'main' : '')
+        : status(false, s.has_microphone ? t('Konuşma modeli yok', 'The speech model is missing') : t('parec bulunamadı', 'parec is missing')), push(t('Sistemde aç', 'Open in the system'), () => say('sound_settings'))),
+    ),
+    notice('microphone'),
+    heading(t('Bilgisayar', 'Computer')),
     group(
       row(t('Ekran ve girdi', 'Screen and input'), {kwin: 'KDE Plasma', x11: 'X11'}[s.way] ?? t('Masaüstü portalı', 'Desktop portal'), s.connected ? status(true, t('Bağlı', 'Connected')) : push(t('Bağlan', 'Connect'), () => say('connect'))),
       row(t('Sizi fark etme', 'Noticing you'), t('Fareye ya da klavyeye dokununca durması için', 'So that it stops when you touch the mouse or the keyboard'),
@@ -220,9 +281,15 @@ const PAGES = {
     heading('MCP'),
     group(row(t('Diğer yapay zekâ araçları', 'Other AI tools'), t('Bu komutu MCP sunucusu olarak ekleyin', 'Add this command as an MCP server')), el('div', {className: 'row'}, el('code', {}, `"${s.myself}" --mcp`))),
     heading(t('Hakkında', 'About')),
-    group(row('Skydive Linux', s.version, push(t('Çık', 'Quit'), () => say('quit'), 'danger'))),
+    group(
+      row('Skydive Linux', s.version, push(t('Çık', 'Quit'), () => say('quit'), 'danger')),
+      row(t('Bu bilgisayar', 'This computer'), s.computer),
+      row(t('Karşılama rehberi', 'Welcome guide'), t('İlk ayarlar, baştan', 'The first settings, from the start'), push(t('Aç', 'Open'), () => say('greet'))),
+    ),
   ],
 };
+
+const size = () => s.voice_size ? t(`${(s.voice_size / 1000).toFixed(1).replace('.', ',')} GB`, `${(s.voice_size / 1000).toFixed(1)} GB`) : '';
 
 function limit() {
   const e = el('select', {ariaLabel: t('Adım', 'Steps'), onchange: e => say('max_steps', Number(e.target.value))}, ...[...new Set([10, 25, 50, 100, s.max_steps])].sort((a, b) => a - b).map(n => el('option', {value: n}, String(n))));
@@ -232,7 +299,7 @@ function limit() {
 
 function recorder() {
   const stop = () => { recording = false; paint(); };
-  const b = push(recording ? t('Tuşlara basın…', 'Press the keys…') : s.shortcut.split('+').map(k => k.length > 1 ? k[0].toUpperCase() + k.slice(1).toLowerCase() : k.toUpperCase()).join(' + '), () => { recording = true; paint(); $('record').focus(); }, recording ? 'main' : '');
+  const b = push(recording ? t('Tuşlara basın…', 'Press the keys…') : t('Başka kaydet', 'Record another'), () => { recording = true; paint(); $('record').focus(); }, recording ? 'main' : '');
   b.id = 'record';
   b.addEventListener('blur', () => recording && stop());
   b.addEventListener('keydown', e => {

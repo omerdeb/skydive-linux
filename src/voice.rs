@@ -9,7 +9,7 @@ use std::{
         mpsc::Sender,
         Arc, RwLock,
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 pub const MODEL: &str = "ggml-large-v3-turbo-q5_0.bin";
@@ -150,13 +150,15 @@ impl Engine {
         }
     }
 
-    pub fn infer(&mut self, raw: &[i16], partial: bool, lang: &str) -> Result<String, String> {
+    /// `hint`: words it may expect.
+    pub fn infer(&mut self, raw: &[i16], partial: bool, lang: &str, hint: &str) -> Result<String, String> {
         let pcm = normalize_audio(raw)?;
         let lang_cstr = match lang.trim().to_ascii_lowercase().as_str() {
             "en" => Some(CString::new("en").unwrap()),
             "auto" | "" => None,
             _ => Some(CString::new("tr").unwrap()),
         };
+        let hint = CString::new(hint.replace('\0', "")).unwrap_or_default();
         unsafe {
             let mut p = whisper_full_default_params(if partial { 0 } else { 1 });
             p.n_threads = 4;
@@ -175,7 +177,7 @@ impl Engine {
             p.beam_search.beam_size = if partial { 1 } else { 5 };
             p.suppress_blank = true;
             p.suppress_nst = true;
-            p.initial_prompt = std::ptr::null();
+            p.initial_prompt = if hint.is_empty() { std::ptr::null() } else { hint.as_ptr() };
             if whisper_full(self.0, p, pcm.as_ptr(), pcm.len() as i32) != 0 {
                 return Err("Ses çözümlenemedi.".into());
             }
@@ -208,8 +210,22 @@ impl Out {
     }
 }
 
+/// How the recognizer listens, as chosen in Settings.
+#[derive(Clone, Default)]
+pub struct Speech {
+    pub language: String,
+    /// Names it would write wrong.
+    pub words: String,
+    /// Stays in memory.
+    pub kept: bool,
+}
+
 pub enum VoiceEvent {
     Level(u64, f64),
+    /// Somebody began to speak.
+    Began(u64),
+    /// Nobody did, for as long as was waited, or it was too long for what was waited for.
+    Silence(u64),
     Draft(u64, String),
     Finishing(u64),
     Done {
@@ -217,6 +233,18 @@ pub enum VoiceEvent {
         transcript: Result<String, String>,
         wav_bytes: Vec<u8>,
     },
+}
+
+/// One listening, until somebody has spoken.
+pub struct Ear {
+    pub id: u64,
+    pub stop: Arc<AtomicBool>,
+    pub cancel: Arc<AtomicBool>,
+    pub direct_audio_only: bool,
+    pub patience: Duration,
+    pub longest: Duration,
+    /// The person was asked to speak: the model is made ready, and the words show as they come.
+    pub is_called: bool,
 }
 
 pub struct VoiceChunk {
@@ -227,7 +255,7 @@ pub struct VoiceChunk {
     pub cancel: Arc<AtomicBool>,
 }
 
-pub fn spawn_worker(out: Out, lang: Arc<RwLock<String>>) -> Sender<VoiceChunk> {
+pub fn spawn_worker(out: Out, speech: Arc<RwLock<Speech>>) -> Sender<VoiceChunk> {
     let (tx, rx) = std::sync::mpsc::channel::<VoiceChunk>();
     std::thread::Builder::new()
         .name("whisper-worker".into())
@@ -238,7 +266,9 @@ pub fn spawn_worker(out: Out, lang: Arc<RwLock<String>>) -> Sender<VoiceChunk> {
                     Ok(first) => first,
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                         // More than half a gigabyte is not kept for someone who does not speak.
-                        model = Err(String::new());
+                        if !speech.read().is_ok_and(|s| s.kept) {
+                            model = Err(String::new());
+                        }
                         continue;
                     }
                     Err(_) => return,
@@ -246,7 +276,7 @@ pub fn spawn_worker(out: Out, lang: Arc<RwLock<String>>) -> Sender<VoiceChunk> {
                 if model.is_err() && !(first.direct_audio_only) {
                     model = Engine::load();
                     if let Ok(engine) = &mut model {
-                        let _ = engine.infer(&[220; 4_800], true, "tr");
+                        let _ = engine.infer(&[220; 4_800], true, "tr", "");
                     }
                 }
                 if first.samples.is_empty() && !first.final_chunk {
@@ -254,18 +284,17 @@ pub fn spawn_worker(out: Out, lang: Arc<RwLock<String>>) -> Sender<VoiceChunk> {
                 }
                 // Prioritize the latest chunk; discard stale partial decodes if a final chunk is waiting.
                 let mut item = first;
-                while let Ok(next) = rx.try_recv() {
-                    if !item.final_chunk || next.final_chunk {
-                        item = next;
-                    }
+                while !item.final_chunk {
+                    let Ok(next) = rx.try_recv() else { break };
+                    item = next;
+                }
+                if item.samples.is_empty() && !item.final_chunk {
+                    continue;
                 }
                 if item.cancel.load(Ordering::Relaxed) {
                     continue;
                 }
-                let language = lang
-                    .read()
-                    .map(|g| g.clone())
-                    .unwrap_or_else(|_| "tr".into());
+                let Speech { language, words, .. } = speech.read().map(|s| s.clone()).unwrap_or_default();
                 if item.final_chunk && item.direct_audio_only {
                     let wav_bytes = encode_wav(&item.samples);
                     out.send(VoiceEvent::Done {
@@ -278,7 +307,7 @@ pub fn spawn_worker(out: Out, lang: Arc<RwLock<String>>) -> Sender<VoiceChunk> {
                 let reply = model
                     .as_mut()
                     .map_err(|s| s.clone())
-                    .and_then(|m| m.infer(&item.samples, !item.final_chunk, &language));
+                    .and_then(|m| m.infer(&item.samples, !item.final_chunk, &language, &words));
                 if item.final_chunk {
                     let wav_bytes = encode_wav(&item.samples);
                     out.send(VoiceEvent::Done {
@@ -295,19 +324,16 @@ pub fn spawn_worker(out: Out, lang: Arc<RwLock<String>>) -> Sender<VoiceChunk> {
     tx
 }
 
-pub fn listen(
-    id: u64,
-    out: Out,
-    work: Sender<VoiceChunk>,
-    stop: Arc<AtomicBool>,
-    cancel: Arc<AtomicBool>,
-    direct_audio_only: bool,
-) {
+pub fn listen(ear: Ear, out: Out, work: Sender<VoiceChunk>) {
+    let Ear { id, stop, cancel, direct_audio_only, patience, longest, is_called } = ear;
     std::thread::Builder::new()
         .name("mic-capture".into())
         .spawn(move || {
+            let wake = || { let _ = work.send(VoiceChunk { id, samples: Vec::new(), final_chunk: false, direct_audio_only, cancel: cancel.clone() }); };
             // The model is made ready while the person speaks.
-            let _ = work.send(VoiceChunk { id, samples: Vec::new(), final_chunk: false, direct_audio_only, cancel: cancel.clone() });
+            if is_called {
+                wake();
+            }
             let Ok(mut child) = Command::new("parec")
                 .args([
                     "--raw",
@@ -348,7 +374,7 @@ pub fn listen(
 
             while !stop.load(Ordering::Relaxed)
                 && audio.len() < MAX_SAMPLES
-                && start.elapsed().as_secs() < 31
+                && (speech_started || start.elapsed() < patience)
             {
                 let buf = match recv.recv_timeout(std::time::Duration::from_millis(60)) {
                     Ok(b) => b,
@@ -376,6 +402,10 @@ pub fn listen(
                         active_chunks += 1;
                         if active_chunks >= 2 {
                             speech_started = true;
+                            out.send(VoiceEvent::Began(id));
+                            if !is_called && longest >= Duration::from_secs(10) {
+                                wake();
+                            }
                             quiet_chunks = 0;
                             audio.extend(pre_roll.iter().copied());
                             pre_roll.clear();
@@ -398,7 +428,7 @@ pub fn listen(
                         break;
                     }
                     // Live draft preview only after 2.0 s so short commands stay contention-free.
-                    if !direct_audio_only && audio.len() >= 32_000 && audio.len() - last_draft_len >= 25_600 && quiet_chunks < 8 {
+                    if is_called && !direct_audio_only && audio.len() >= 32_000 && audio.len() - last_draft_len >= 25_600 && quiet_chunks < 8 {
                         last_draft_len = audio.len();
                         let _ = work.send(VoiceChunk {
                             id,
@@ -415,6 +445,11 @@ pub fn listen(
             let _ = child.wait();
             if cancel.load(Ordering::Relaxed) {
                 return;
+            }
+            let is_long = audio.len() as f64 / SAMPLE_RATE as f64 > longest.as_secs_f64() + 1.1;
+            // Stopped by hand, what there is counts, however short.
+            if is_long || !(speech_started || stop.load(Ordering::Relaxed)) {
+                return out.send(VoiceEvent::Silence(id));
             }
             out.send(VoiceEvent::Finishing(id));
             if audio.is_empty() && !pre_roll.is_empty() {

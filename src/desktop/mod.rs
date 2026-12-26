@@ -142,7 +142,7 @@ impl DesktopController {
             Way::Portal(portal) => portal.click(nx, ny, button, double).await,
             Way::X11 => {
                 let button = button.to_owned();
-                on_x11(move |x| x.click(nx, ny, &button, double)).await
+                on_x11(move |x| x.borrowing_mouse(|| x.click(nx, ny, &button, double))).await
             }
         }
     }
@@ -151,7 +151,7 @@ impl DesktopController {
         match &self.way {
             Way::Kwin(kwin) => kwin.drag((x1, y1), (x2, y2)).await,
             Way::Portal(portal) => portal.drag(x1, y1, x2, y2).await,
-            Way::X11 => on_x11(move |x| x.drag(x1, y1, x2, y2)).await,
+            Way::X11 => on_x11(move |x| x.borrowing_mouse(|| x.drag(x1, y1, x2, y2))).await,
         }
     }
 
@@ -159,7 +159,7 @@ impl DesktopController {
         match &self.way {
             Way::Kwin(kwin) => kwin.scroll(nx, ny, dx, dy).await,
             Way::Portal(portal) => portal.scroll(nx, ny, dx, dy).await,
-            Way::X11 => on_x11(move |x| x.scroll(nx, ny, dx, dy)).await,
+            Way::X11 => on_x11(move |x| x.borrowing_mouse(|| x.scroll(nx, ny, dx, dy))).await,
         }
     }
 
@@ -174,9 +174,10 @@ impl DesktopController {
         }
     }
 
-    pub async fn type_text(&self, text: &str, active_app: &str) -> Result<(), String> {
+    /// `paste`: at once, through the clipboard, which is given back. Only KWin does it.
+    pub async fn type_text(&self, text: &str, active_app: &str, paste: bool) -> Result<(), String> {
         match &self.way {
-            Way::Kwin(kwin) => kwin.type_text(text).await,
+            Way::Kwin(kwin) => kwin.type_text(text, paste).await,
             Way::Portal(portal) => portal.type_text(text, active_app).await,
             Way::X11 => {
                 let text = text.to_owned();

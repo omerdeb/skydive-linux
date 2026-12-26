@@ -203,6 +203,16 @@ impl Drop for Held<'_> {
     }
 }
 
+/// The mouse of the person, on its way back to where it was.
+struct Borrowed<'a>(&'a Kwin, (f64, f64));
+
+impl Drop for Borrowed<'_> {
+    fn drop(&mut self) {
+        let (x, y) = self.1;
+        let _ = self.0.hand(|h| h.go(x, y));
+    }
+}
+
 #[derive(Clone)]
 pub struct Kwin(Arc<Inner>);
 
@@ -212,6 +222,8 @@ struct Inner {
     seen: RwLock<Seen>,
     last: AtomicU64,
     curtain: RwLock<Option<Curtain>>,
+    /// The place of what was pressed last without the mouse.
+    pressed: Mutex<Option<(i32, i32, i32, i32)>>,
 }
 
 impl Drop for Link {
@@ -238,7 +250,7 @@ impl Kwin {
             return None;
         }
         let hand = Hand::new()?;
-        Some(Self(Arc::new(Inner { link: OnceCell::new(), hand: Mutex::new(Some(hand)), seen: RwLock::default(), last: AtomicU64::new(0), curtain: RwLock::default() })))
+        Some(Self(Arc::new(Inner { link: OnceCell::new(), hand: Mutex::new(Some(hand)), seen: RwLock::default(), last: AtomicU64::new(0), curtain: RwLock::default(), pressed: Mutex::default() })))
     }
 
     pub fn set_curtain(&self, curtain: Curtain) {
@@ -464,6 +476,35 @@ impl Kwin {
         Ok(())
     }
 
+    /// The mouse is the person's: it is there and back in a moment, and not seen on its way.
+    async fn borrow_mouse(&self, x: f64, y: f64) -> Result<Borrowed<'_>, String> {
+        let (x, y) = self.place(x, y)?;
+        let was = self.free_desktop().await?.pointer;
+        let back = Borrowed(self, was);
+        self.hand(|h| h.go(x, y))?;
+        Ok(back)
+    }
+
+    /// As a screen reader presses it. Asked for the same place again, it did nothing the first time, and the mouse does it.
+    async fn press_without_mouse(&self, x: f64, y: f64) -> bool {
+        let Some(element) = self.element_at(x, y) else { return false };
+        let place = (element.x, element.y, element.w, element.h);
+        let last = self.0.pressed.lock().unwrap().take();
+        if last == Some(place) {
+            return false;
+        }
+        let Some(front) = self.free_desktop().await.ok().and_then(|d| d.front().cloned()) else { return false };
+        if front.x11 {
+            return false;
+        }
+        let origin = (front.surface.0 as i32, front.surface.1 as i32);
+        let done = tokio::task::spawn_blocking(move || access::press(front.pid, &front.title, origin, &element)).await.unwrap_or(false);
+        if done {
+            *self.0.pressed.lock().unwrap() = Some(place);
+        }
+        done
+    }
+
     pub async fn move_mouse(&self, x: f64, y: f64) -> Result<(), String> {
         self.glide(self.place(x, y)?).await
     }
@@ -474,20 +515,25 @@ impl Kwin {
     }
 
     pub async fn click(&self, x: f64, y: f64, button: &str, double: bool) -> Result<(), String> {
+        if button == "left" && !double && self.press_without_mouse(x, y).await {
+            return Ok(());
+        }
         let _covered = self.cover(Cover::Through).await;
-        self.move_mouse(x, y).await?;
+        let _back = self.borrow_mouse(x, y).await?;
         let code = keys::mouse_button_evdev(button);
         for i in 0..if double { 2 } else { 1 } {
-            tokio::time::sleep(Duration::from_millis(if i == 0 { 30 } else { 70 })).await;
+            tokio::time::sleep(Duration::from_millis(if i == 0 { 16 } else { 60 })).await;
             let _held = self.hold(code)?;
-            tokio::time::sleep(Duration::from_millis(35)).await;
+            tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        // The program must have it before the mouse is gone again.
+        tokio::time::sleep(Duration::from_millis(12)).await;
         Ok(())
     }
 
     pub async fn drag(&self, from: (f64, f64), to: (f64, f64)) -> Result<(), String> {
         let _covered = self.cover(Cover::Through).await;
-        self.move_mouse(from.0, from.1).await?;
+        let _back = self.borrow_mouse(from.0, from.1).await?;
         let (from, to) = (self.place(from.0, from.1)?, self.place(to.0, to.1)?);
         let _held = self.hold(keys::BTN_LEFT)?;
         for i in 1..=20 {
@@ -501,7 +547,7 @@ impl Kwin {
 
     pub async fn scroll(&self, x: f64, y: f64, dx: i32, dy: i32) -> Result<(), String> {
         let _covered = self.cover(Cover::Through).await;
-        self.move_mouse(x, y).await?;
+        let _back = self.borrow_mouse(x, y).await?;
         let clicks = |n: i32| (n.signum(), n.unsigned_abs().min(30));
         let ((sx, nx), (sy, ny)) = (clicks(dx), clicks(dy));
         for i in 0..nx.max(ny) {
@@ -528,7 +574,7 @@ impl Kwin {
         self.hand(|h| h.press(names, layout))
     }
 
-    pub async fn type_text(&self, text: &str) -> Result<(), String> {
+    pub async fn type_text(&self, text: &str, paste: bool) -> Result<(), String> {
         let desktop = self.free_desktop().await?;
         let front = desktop.front().ok_or("Yazılacak pencere yok.")?;
         let origin = (!front.x11).then_some((front.surface.0 as i32, front.surface.1 as i32));
@@ -538,7 +584,7 @@ impl Kwin {
             return Err("Şifre alanına yazmam. Şifreyi siz girin.".into());
         }
         let layout = self.layout().await;
-        if let Some(strokes) = self.hand(|h| h.strokes(text, layout))? {
+        if let Some(strokes) = if paste { None } else { self.hand(|h| h.strokes(text, layout))? } {
             for (i, stroke) in strokes.iter().enumerate() {
                 self.hand(|h| h.strike(stroke))?;
                 // So that a slow program is not given more than it can keep.

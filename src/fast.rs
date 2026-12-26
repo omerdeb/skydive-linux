@@ -56,7 +56,7 @@ const MEDIA: &[(&str, &str, &str)] = &[
 ];
 
 /// Lower case and without the marks of Turkish, for comparing only.
-fn plain(text: &str) -> String {
+pub fn plain(text: &str) -> String {
     norm(text).chars().map(|c| match c { 'ğ' => 'g', 'ü' => 'u', 'ş' => 's', 'ö' => 'o', 'ç' => 'c', c => c }).collect()
 }
 

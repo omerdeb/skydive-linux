@@ -82,6 +82,19 @@ impl X11Driver {
         crate::desktop::wayland::encode_jpeg_frame(&png?, self.geometry())
     }
 
+    /// The mouse is the person's: it goes back to where it was.
+    pub fn borrowing_mouse(&self, work: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+        let (conn, screen) = RustConnection::connect(None).map_err(|e| e.to_string())?;
+        let root = conn.setup().roots[screen].root;
+        let was = conn.query_pointer(root).map_err(|e| e.to_string())?.reply().map_err(|e| e.to_string())?;
+        let worked = work();
+        // The program must have the click before the mouse is gone again.
+        std::thread::sleep(std::time::Duration::from_millis(12));
+        conn.warp_pointer(x11rb::NONE, root, 0, 0, 0, 0, was.root_x, was.root_y).map_err(|e| e.to_string())?;
+        done(&conn)?;
+        worked
+    }
+
     pub fn move_mouse(&self, nx: f64, ny: f64) -> Result<(), String> {
         let (x, y) = keys::denormalize(nx, ny, self.width, self.height);
         let (conn, screen_num) = RustConnection::connect(None).map_err(|e| e.to_string())?;
