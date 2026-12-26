@@ -53,10 +53,10 @@ Sesli izle: [Türkçe 40 sn (16:9 · 1080p60)](demo-tr.mp4) · [English 40s (16:
 
 ## Kurulum
 
-Debian 13 ve üstünde, `./tools/build-deb` ile oluşan paketle:
+Debian 13 ve üstünde, [son sürümden](https://github.com/omerdeb/skydive-linux/releases/latest) `.deb` paketini indir ve kaydettiğin klasörde şunu çalıştır:
 
 ```sh
-sudo apt install ./dist/skydive-linux_0.4.0_amd64.deb
+sudo apt install ./skydive-linux_0.4.0_amd64.deb
 ```
 
 Menüden **Skydive Linux**'u açın. İlk açılışta Ayarlar gelir: **ChatGPT ile devam et** deyip anahtarsız, kendi planınızla kullanın ya da başka bir sağlayıcının anahtarını yapıştırın. İkisi de sistem anahtarlığında saklanır.

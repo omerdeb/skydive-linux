@@ -53,10 +53,10 @@ Watch with audio: [English 40s (16:9 · 1080p60)](docs/demo.mp4) · [Türkçe 40
 
 ## Install
 
-On Debian 13 or newer, with the package that `./tools/build-deb` makes:
+On Debian 13 or newer, download the `.deb` from [the latest release](https://github.com/omerdeb/skydive-linux/releases/latest) and run this in the folder you saved it to:
 
 ```sh
-sudo apt install ./dist/skydive-linux_0.4.0_amd64.deb
+sudo apt install ./skydive-linux_0.4.0_amd64.deb
 ```
 
 Start **Skydive Linux** from the menu. The first time it opens Settings, where you either choose **Continue with ChatGPT** and use the plan you already pay for, without a key, or paste the key of another provider. Both are kept in the keyring of the system.
