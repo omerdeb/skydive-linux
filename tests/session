@@ -86,5 +86,6 @@ exit $result
 END
 result=0
 timeout "${LIMIT:-150}" dbus-run-session -- sh "$inner" "$@" || result=$?
-rm -rf "$dir"
+# What the desktop started may still be writing there for a moment. The result is that of the command, not of the tidying.
+for i in 1 2 3 4 5; do rm -rf "$dir" 2>/dev/null && break; sleep 0.5; done
 exit $result
