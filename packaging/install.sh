@@ -25,6 +25,8 @@ command -v parec >/dev/null || echo "Note: parec (pulseaudio-utils, libpulse) is
 mkdir -p "$(dirname "$dest")" "$(dirname "$menu")" "$(dirname "$icon")" "$(dirname "$link")"
 rm -rf "$dest.new"
 cp -a "$from/usr/lib/skydive-linux" "$dest.new"
+# Without it the bar and the arrow cannot stay over the windows of Wayland.
+if ! PATH="$PATH:/usr/sbin:/sbin" ldconfig -p 2>/dev/null | grep -q 'libgtk-layer-shell\.so\.0 .*x86-64'; then cp "$from"/lib/libgtk-layer-shell.* "$dest.new/.runtime/"; fi
 rm -rf "$dest"
 mv "$dest.new" "$dest"
 sed "s|^Exec=.*|Exec=$dest/skydive-linux|" "$from/usr/share/applications/skydive-linux.desktop" > "$menu"

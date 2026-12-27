@@ -86,5 +86,6 @@ jobs:
           for system in debian:trixie ubuntu:24.04 fedora:latest archlinux:latest; do
             docker run --rm -v "$PWD:/src:ro" "$system" /src/tests/installed /src/dist
           done
+          docker run --rm -v "$PWD:/src:ro" debian:trixie /src/tests/installed /src/dist archive
       - uses: actions/upload-artifact@v4
         with: { name: packages, path: dist, compression-level: 0, retention-days: 5 }

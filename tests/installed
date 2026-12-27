@@ -1,9 +1,30 @@
 #!/bin/sh
 # In a fresh system, as root: installs the package from dist/ with the package manager of the system, and asks the program about itself.
 #   tests/installed DIST
+#   tests/installed DIST archive    on Debian or Ubuntu: the archive and its install.sh, for one person and without gtk-layer-shell
 set -eu
 dist=$1
 . /etc/os-release
+if [ "${2:-}" = archive ]; then
+  apt-get update -qq
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libgtk-3-0t64 libwebkit2gtk-4.1-0 libatspi2.0-0t64 librsvg2-common libxkbcommon0 pulseaudio-utils libgomp1 libvulkan1 libwayland-client0 > /tmp/log 2>&1 || { tail -30 /tmp/log; exit 1; }
+  if ldconfig -p | grep -q gtk-layer-shell; then echo "gtk-layer-shell is here, so nothing would be shown" >&2; exit 1; fi
+  useradd -m person
+  cat > /tmp/as-person <<'END'
+set -eu
+cd; tar xf "$1"/*.tar.gz
+./skydive-linux-x86_64/install.sh
+rm -r skydive-linux-x86_64
+.local/bin/skydive-linux --doctor > doctor; cat doctor
+for has in whisper_model layer_shell parec; do grep -q "\"$has\": true" doctor || { echo "FAIL  $has"; exit 1; }; done
+grep -qx "Exec=$HOME/.local/opt/skydive-linux/skydive-linux" .local/share/applications/skydive-linux.desktop
+tar xf "$1"/*.tar.gz; ./skydive-linux-x86_64/install.sh --remove
+[ ! -e .local/opt/skydive-linux ] && [ ! -L .local/bin/skydive-linux ] || { echo "FAIL  something is left"; exit 1; }
+END
+  su person -c "sh /tmp/as-person '$dist'"
+  echo "ok    the archive on $PRETTY_NAME"
+  exit
+fi
 case " $ID ${ID_LIKE:-} " in
 *" debian "*|*" ubuntu "*)
   apt-get update -qq

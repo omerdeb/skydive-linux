@@ -7,6 +7,12 @@ trap 'rm -rf "$stage"' EXIT
 name=skydive-linux-x86_64
 version=$(tools/stage "$stage/$name" "$@")
 install -m755 packaging/install.sh "$stage/$name/install.sh"
+# The packages ask for this library; who installs without root may have no way to get it. install.sh uses it where the system has none.
+layer=$(ldconfig -p | awk '/libgtk-layer-shell\.so\.0 .*x86-64/ {print $NF; exit}')
+[ -n "$layer" ] || { echo "libgtk-layer-shell0 is missing" >&2; exit 1; }
+install -Dm644 "$layer" "$stage/$name/lib/libgtk-layer-shell.so.0"
+install -m644 /usr/share/doc/libgtk-layer-shell0/copyright "$stage/$name/lib/libgtk-layer-shell.copyright"
+find "$stage/$name/lib" "$stage/$name/install.sh" -exec touch --date="@${SOURCE_DATE_EPOCH:-1782864000}" {} +
 mkdir -p dist
 tar -C "$stage" --owner=0 --group=0 --sort=name -cf - "$name" | gzip -n1 > "dist/skydive-linux-$version-x86_64.tar.gz"
 ls "$PWD/dist/skydive-linux-$version-x86_64.tar.gz"
