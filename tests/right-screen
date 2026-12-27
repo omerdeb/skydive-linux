@@ -18,6 +18,8 @@ here = os.path.dirname(os.path.abspath(__file__))
 run = os.environ["XDG_RUNTIME_DIR"]
 log, said = os.path.join(run, "log"), os.path.join(run, "fixture")
 asked, failed = [], []
+if not json.loads(subprocess.run([program, "--doctor"], capture_output=True, text=True).stdout)["layer_shell"]:
+    sys.exit("gtk-layer-shell is missing, without which Wayland chooses the screen")
 STEPS = [
     ("use_screen", {"number": 3, "move_window": True}),
     ("click", {"x": 500, "y": 500}),
@@ -104,13 +106,13 @@ try:
         time.sleep(1)
         now = on()
         check("pulled to the next screen, it is there", now == [screens[1]], now)
-        # Closes it, and the next one opens it.
-        subprocess.run([program, "--talk"], check=False)
-        time.sleep(1)
-        subprocess.run([program, "--talk"], check=False)
-        time.sleep(1.5)
-        now = on()
-        check("and opens there again", now == [screens[1]], now)
+    # Closes it, and the next one opens it, with the keyboard.
+    subprocess.run([program, "--talk"], check=False)
+    time.sleep(1)
+    subprocess.run([program, "--talk"], check=False)
+    time.sleep(1.5)
+    now = on()
+    check("closed and called again, it is where it was", now == [screens[1] if os.environ.get("PULL") else main], now)
     other("type_text", text="sagdaki monitorde yaz")
     other("press_keys", keys=["enter"])
     until = time.time() + 15
