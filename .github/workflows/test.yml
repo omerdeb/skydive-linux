@@ -70,6 +70,7 @@ jobs:
       - run: |
           dnf install -y --setopt=install_weak_deps=False gnome-shell xdg-desktop-portal-gnome pipewire wireplumber pipewire-gstreamer gstreamer1-plugins-good gstreamer1-plugins-base-tools python3-dbusmock python3-gobject dbus-daemon procps-ng dejavu-sans-fonts gtk3 gtk-layer-shell webkit2gtk4.1 at-spi2-core librsvg2 libxkbcommon libgomp vulkan-loader pulseaudio-utils glib2 util-linux
           useradd -m tester && chmod +x bin/skydive-linux
+          mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
           su tester -c "tests/session gnome tests/every-desktop $PWD/bin/skydive-linux portal places-unknown"
           su tester -c "tests/session gnome tests/whole-program $PWD/bin/skydive-linux"
 

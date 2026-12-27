@@ -30,7 +30,8 @@ gnome)
   [ -e /.dockerenv ] || [ -e /run/.containerenv ] || { echo "GNOME is only for a container: it would take over the desktop that is on" >&2; exit 1; }
   export HOME="$dir/home" XDG_CONFIG_HOME="$dir/home/.config" DBUS_SYSTEM_BUS_ADDRESS="unix:path=$dir/system" XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=GNOME
   mkdir -p "$HOME/.local/share/applications" "$XDG_CONFIG_HOME" /tmp/.X11-unix
-  chmod 1777 /tmp/.X11-unix
+  # It may be there already and belong to root, who then has to have opened it to all.
+  chmod 1777 /tmp/.X11-unix 2>/dev/null || [ -w /tmp/.X11-unix ] || { echo "/tmp/.X11-unix must be writable" >&2; exit 1; }
   # The portal gives a shortcut only to installed programs.
   for word in "$@"; do case $word in */skydive-linux) sed "s|^Exec=.*|Exec=$word|" "$(dirname "$0")/../assets/skydive-linux.desktop" > "$HOME/.local/share/applications/skydive-linux.desktop" ;; esac; done
   dbus-daemon --session --nofork --address="$DBUS_SYSTEM_BUS_ADDRESS" > "$dir/log-bus" 2>&1 &
