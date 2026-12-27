@@ -265,7 +265,7 @@ pub fn skydive_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "annotate",
-            description: "Draw a glowing Guide Mode highlight ring, arrow, and label on screen without clicking.",
+            description: "Draw a red ring with a label around something on the screen, without clicking. x and y are its middle, as in click; w and h its size.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -1026,8 +1026,15 @@ impl AgentRuntime {
             "annotate" => {
                 let (x, y) = point("x", "y")?;
                 let (w, h) = (a["w"].as_f64().unwrap_or(100.0), a["h"].as_f64().unwrap_or(60.0));
-                let (from, to) = self.desktop.place(x, y).zip(self.desktop.place(x + w, y + h)).ok_or("Önce ekrana bakılmalı.")?;
-                let frame = Some(Frame(from.0, from.1, (to.0 - from.0).max(24.0), (to.1 - from.1).max(24.0)));
+                // As everywhere, the model gives the middle. What the program says is there knows its own size better.
+                let middle = self.desktop.place(x, y).ok_or("Önce ekrana bakılmalı.")?;
+                let frame = Some(match self.desktop.element_at(x, y) {
+                    Some(e) => Frame(e.x as f64 - 6.0, e.y as f64 - 6.0, e.w as f64 + 12.0, e.h as f64 + 12.0),
+                    None => {
+                        let (from, to) = self.desktop.place(0.0, 0.0).zip(self.desktop.place(w, h)).ok_or("Önce ekrana bakılmalı.")?;
+                        around(middle, (to.0 - from.0, to.1 - from.1))
+                    }
+                });
                 self.tell(AgentEvent::Mark(Some(Mark { frame, pointer: None, picture: "", label: Some(text("label")) })));
                 "Ekranda gösterildi.".into()
             }
@@ -1041,6 +1048,12 @@ impl AgentRuntime {
         };
         Ok((done, None))
     }
+}
+
+/// A ring of that size with this in its middle, never too small to be seen.
+fn around(middle: (f64, f64), size: (f64, f64)) -> Frame {
+    let (w, h) = (size.0.max(24.0), size.1.max(24.0));
+    Frame(middle.0 - w / 2.0, middle.1 - h / 2.0, w, h)
 }
 
 async fn run_command(command: &str) -> Result<String, String> {
@@ -1112,6 +1125,12 @@ mod tests {
 
     fn call(name: &str, arguments: serde_json::Value) -> ToolCall {
         ToolCall { id: "1".into(), name: name.into(), arguments }
+    }
+
+    #[test]
+    fn the_ring_has_the_point_in_its_middle() {
+        assert_eq!(around((500.0, 300.0), (100.0, 60.0)), Frame(450.0, 270.0, 100.0, 60.0));
+        assert_eq!(around((500.0, 300.0), (0.0, 0.0)), Frame(488.0, 288.0, 24.0, 24.0));
     }
 
     fn asks(mode: SafetyMode) -> Config {
