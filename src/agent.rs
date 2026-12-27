@@ -483,12 +483,7 @@ fn call_summary(call: &ToolCall, cfg: &Config) -> String {
     match call.name.as_str() {
         "observe_screen" => say("Ekranı inceliyor", "Looking at the screen"),
         "use_screen" => say("Öteki monitöre geçiyor", "Going to the other monitor"),
-        "click" => format!(
-            "{} ({:.0}, {:.0})",
-            say("Tıklıyor", "Clicking"),
-            call.arguments["x"].as_f64().unwrap_or(0.0),
-            call.arguments["y"].as_f64().unwrap_or(0.0)
-        ),
+        "click" => say("Tıklıyor", "Clicking"),
         "move_mouse" => say("İmleci taşıyor", "Moving the pointer"),
         "drag" => say("Sürüklüyor", "Dragging"),
         "scroll" => say("Kaydırıyor", "Scrolling"),

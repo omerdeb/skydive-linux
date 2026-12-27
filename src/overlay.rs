@@ -358,7 +358,9 @@ impl Inner {
             let (px, py) = (x - screen.0 + shaken, y - screen.1);
             let trail: Vec<_> = self.trail.borrow().iter().map(|((x, y), _)| (x - screen.0 + 8.0, y - screen.1 + 8.0)).chain([(px + 8.0, py + 8.0)]).collect();
             draw_trail(c, &trail)?;
-            if mark.picture == "click" {
+            // Where it presses, not on the way there.
+            let is_there = mark.pointer.is_some_and(|to| (to.0 - x).hypot(to.1 - y) < 2.0);
+            if mark.picture == "click" && is_there {
                 c.new_path();
                 c.arc(px, py, 11.0, 0.0, 2.0 * PI);
                 c.set_source_rgba(1.0, 1.0, 1.0, 0.28);
@@ -444,7 +446,7 @@ fn draw_trail(c: &cairo::Context, points: &[(f64, f64)]) -> Result<(), cairo::Er
     if points.len() < 2 || (last.0 - first.0).hypot(last.1 - first.1) < 4.0 {
         return Ok(());
     }
-    for (wide, (r, g, b), strength) in [(6.5, SKY, 0.42), (2.6, (1.0, 1.0, 1.0), 0.85)] {
+    for (wide, (r, g, b), strength) in [(6.5, SKY, 0.34), (3.4, (0.56, 0.81, 1.0), 0.8)] {
         let light = cairo::LinearGradient::new(first.0, first.1, last.0, last.1);
         light.add_color_stop_rgba(0.0, r, g, b, 0.0);
         light.add_color_stop_rgba(1.0, r, g, b, strength);
