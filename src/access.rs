@@ -277,7 +277,7 @@ unsafe fn name_at_once(app: *mut AtspiAccessible) -> Option<String> {
 
 /// The panels and the desktop itself, which say at all times that they are in front.
 fn is_shell(app: &str) -> bool {
-    matches!(app, "gnome-shell" | "cinnamon" | "Cinnamon" | "budgie-wm")
+    matches!(app, "gnome-shell" | "cinnamon" | "Cinnamon" | "budgie-wm" | "xfwm4")
 }
 
 fn run_inspector<T: serde::de::DeserializeOwned>(args: &[String]) -> Option<T> {
