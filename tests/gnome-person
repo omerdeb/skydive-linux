@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""The person at a private GNOME: presses and types through what GNOME has for remote desktops, apart from Skydive.
+
+    tests/gnome-person move X Y | click X Y | key CODE[+CODE]... | shot FILE | desk"""
+import sys
+import time
+
+import gi
+
+gi.require_version("Atspi", "2.0")
+from gi.repository import Gio, GLib
+
+bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+
+
+def call(name, path, face, method, args=None, kind=None):
+    return bus.call_sync(name, path, face, method, args, kind and GLib.VariantType(kind), 0, 5000, None)
+
+
+class Person:
+    def __init__(self):
+        name = "org.gnome.Mutter.RemoteDesktop"
+        path = call(name, "/org/gnome/Mutter/RemoteDesktop", name, "CreateSession").unpack()[0]
+        self.do = lambda method, args=None: call(name, path, name + ".Session", method, args)
+        self.do("Start")
+        time.sleep(0.2)
+
+    def move(self, x, y):
+        # From the corner, since only steps can be told.
+        for step in [(-4000.0, -4000.0), (float(x), float(y))]:
+            self.do("NotifyPointerMotionRelative", GLib.Variant("(dd)", step))
+            time.sleep(0.1)
+
+    def click(self, x, y):
+        self.move(x, y)
+        for down in (True, False):
+            self.do("NotifyPointerButton", GLib.Variant("(ib)", (0x110, down)))
+            time.sleep(0.06)
+
+    def key(self, codes):
+        for down in (True, False):
+            for code in codes if down else reversed(codes):
+                self.do("NotifyKeyboardKeycode", GLib.Variant("(ub)", (code, down)))
+                time.sleep(0.03)
+
+
+def shot(file):
+    call("org.gnome.Shell", "/org/gnome/Shell/Screenshot", "org.gnome.Shell.Screenshot", "Screenshot", GLib.Variant("(bbs)", (True, False, file)))
+
+
+def desk():
+    """GNOME starts with all windows side by side; the person goes to the desktop."""
+    shell = "org.gnome.Shell"
+    about = "org.freedesktop.DBus.Properties"
+    # Until it stays so: what is asked while GNOME still starts is lost.
+    closed = 0
+    for _ in range(60):
+        if call(shell, "/org/gnome/Shell", about, "Get", GLib.Variant("(ss)", (shell, "OverviewActive"))).unpack()[0]:
+            closed = 0
+            call(shell, "/org/gnome/Shell", about, "Set", GLib.Variant("(ssv)", (shell, "OverviewActive", GLib.Variant("b", False))))
+        else:
+            closed += 1
+        if closed == 8:
+            return
+        time.sleep(0.25)
+    raise SystemExit("GNOME does not leave the overview")
+
+
+if __name__ == "__main__":
+    what, *about = sys.argv[1:]
+    if what in ("shot", "desk"):
+        globals()[what](*about)
+    else:
+        person = Person()
+        if what == "key":
+            for keys in about:
+                person.key([int(k) for k in keys.split("+")])
+        else:
+            getattr(person, what)(*map(int, about))
+        time.sleep(0.2)

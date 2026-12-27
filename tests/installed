@@ -16,6 +16,8 @@ case " $ID ${ID_LIKE:-} " in
   pacman -Syu --noconfirm --needed base-devel > /tmp/log 2>&1
   id builder > /dev/null 2>&1 || useradd -m builder
   mkdir -p /tmp/package && cp "$dist"/*.tar.gz "$(dirname "$0")/../packaging/arch/PKGBUILD" /tmp/package/ && chown -R builder /tmp/package
+  # The version of the file that is there.
+  sed -i "s/^pkgver=.*/pkgver=$(ls "$dist"/*.tar.gz | sed 's/.*skydive-linux-\(.*\)-x86_64.*/\1/')/" /tmp/package/PKGBUILD
   # As makepkg -si does, whose last step asks for a password.
   pacman -S --noconfirm --needed --asdeps $(su builder -c 'cd /tmp/package && SKYDIVE_LOCAL=1 makepkg --printsrcinfo' | awk '$1 == "depends" {print $3}') >> /tmp/log 2>&1
   su builder -c 'cd /tmp/package && SKYDIVE_LOCAL=1 makepkg -f' >> /tmp/log 2>&1 || { tail -30 /tmp/log; exit 1; }
