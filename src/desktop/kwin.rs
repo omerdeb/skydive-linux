@@ -511,11 +511,12 @@ impl Kwin {
             let mut bytes = Vec::with_capacity(stride * height);
             reader.read_to_end(&mut bytes).map(|_| bytes)
         });
-        let bytes = tokio::time::timeout(Duration::from_secs(4), read)
+        let mut bytes = tokio::time::timeout(Duration::from_secs(4), read)
             .await
             .map_err(|_| "Ekran görüntüsü tamamlanmadı.")?
             .map_err(|e| e.to_string())?
             .map_err(|e| e.to_string())?;
+        fill_end(&mut bytes, stride * height);
         Picture::new(&bytes, width, height, stride, format)
     }
 
@@ -713,6 +714,14 @@ impl Link {
     }
 }
 
+/// KWin loses the end of a picture when the pipe is full as it closes it: what is still in the buffer of its QFile, of 16 KiB.
+/// These are the lowest few lines of the screen, which stay black. A picture that lacks more is left as it is, and refused.
+fn fill_end(bytes: &mut Vec<u8>, whole: usize) {
+    if bytes.len() < whole && whole - bytes.len() <= 16 * 1024 {
+        bytes.resize(whole, 0);
+    }
+}
+
 /// What KWin gives, as red, green and blue.
 pub struct Picture(image::RgbImage);
 
@@ -759,6 +768,16 @@ impl Picture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_very_end_of_a_picture_may_lack() {
+        let (stride, height) = (1280 * 4, 800);
+        for (lacks, good) in [(0, true), (8192, true), (16 * 1024, true), (16 * 1024 + 1, false), (stride * height / 2, false)] {
+            let mut bytes = vec![200; stride * height - lacks];
+            fill_end(&mut bytes, stride * height);
+            assert_eq!(Picture::new(&bytes, 1280, height, stride, 4).is_ok(), good, "{lacks}");
+        }
+    }
 
     #[test]
     fn picture_reads_both_orders_and_hides_secrets() {
