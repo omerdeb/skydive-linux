@@ -9,6 +9,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
+    collections::VecDeque,
     ffi::{CStr, CString},
     io::{Read, Write},
     process::{Command, Stdio},
@@ -228,9 +229,22 @@ unsafe fn find_prompt() -> bool {
     if root.is_null() {
         return false;
     }
-    let start = Instant::now();
     let apps = (0..atspi_accessible_get_child_count(root, null_mut()).clamp(0, 60)).map(|i| atspi_accessible_get_child_at_index(root, i, null_mut()));
-    let mut stack: Vec<_> = apps.filter(|app| !app.is_null() && is_shell(&read_c_string(atspi_accessible_get_name(*app, null_mut())))).collect();
+    let (mut stack, mut silent) = (Vec::new(), Vec::new());
+    for app in apps.filter(|app| !app.is_null()) {
+        match name_at_once(app) {
+            Some(name) if is_shell(&name) => stack.push(app),
+            Some(_) => {}
+            None => silent.push(app),
+        }
+    }
+    let start = Instant::now();
+    // The shell itself may be the one that is busy.
+    if stack.is_empty() {
+        let patient = |app: &*mut AtspiAccessible| start.elapsed() < Duration::from_millis(1500) && is_shell(&read_c_string(atspi_accessible_get_name(*app, null_mut())));
+        stack.extend(silent.into_iter().find(patient));
+    }
+    let start = Instant::now();
     let shells = stack.len();
     let mut seen = 0;
     while let Some(node) = stack.pop() {
@@ -250,6 +264,15 @@ unsafe fn find_prompt() -> bool {
         stack.extend(children.filter(|c| !c.is_null()));
     }
     false
+}
+
+/// The name of a program, or nothing when it does not answer at once. Of one that hangs libatspi waits half a second for each
+/// question, and a few of those would use up the time before the one that is wanted has its turn.
+unsafe fn name_at_once(app: *mut AtspiAccessible) -> Option<String> {
+    atspi_set_timeout(80, 0);
+    let name = read_c_string(atspi_accessible_get_name(app, null_mut()));
+    atspi_set_timeout(250, 500);
+    Some(name).filter(|n| !n.is_empty())
 }
 
 /// The panels and the desktop itself, which say at all times that they are in front.
@@ -358,11 +381,12 @@ unsafe fn inspect_tree(wanted: Option<(i32, String)>, origin: Option<(i32, i32)>
     let mut fallback_win_node: *mut AtspiAccessible = null_mut();
     let mut fallback_is_shell = false;
 
-    for i in 0..app_count {
+    // Those that do not answer at once are asked again after the others, with more patience.
+    let mut apps: VecDeque<_> = (0..app_count).map(|i| (atspi_accessible_get_child_at_index(root, i, null_mut()), false)).collect();
+    while let Some((app_node, again)) = apps.pop_front() {
         if start.elapsed() > Duration::from_millis(1500) {
             break;
         }
-        let app_node = atspi_accessible_get_child_at_index(root, i, null_mut());
         if app_node.is_null() {
             continue;
         }
@@ -372,7 +396,10 @@ unsafe fn inspect_tree(wanted: Option<(i32, String)>, origin: Option<(i32, i32)>
                 continue;
             }
         }
-        let app_name = read_c_string(atspi_accessible_get_name(app_node, null_mut()));
+        let app_name = if again { read_c_string(atspi_accessible_get_name(app_node, null_mut())) } else { name_at_once(app_node).unwrap_or_default() };
+        if app_name.is_empty() && !again {
+            apps.push_back((app_node, true));
+        }
         if norm(&app_name) == "skydive linux" || app_name.is_empty() {
             continue;
         }

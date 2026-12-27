@@ -50,9 +50,18 @@ def scripts():
 # As on the computer of a person: other programs have scripts in KWin, and some programs hang.
 if way == "kwin":
     print("note  the next script is number", crowd_kwin())
-hanging = [subprocess.Popen([sys.executable, os.path.join(here, "hangs.py")], stdout=-1, text=True) for _ in range(5)]
-for one in hanging:
-    one.stdout.readline()
+hanging = []
+
+
+def hang():
+    """Five more that hang. The bus of accessibility puts aside those that have hung for long, so later checks need new ones."""
+    new = [subprocess.Popen([sys.executable, os.path.join(here, "hangs.py")], stdout=-1, text=True) for _ in range(5)]
+    hanging.extend(new)
+    for one in new:
+        one.stdout.readline()
+
+
+hang()
 server = subprocess.Popen([program, "--mcp"], stdin=-1, stdout=-1, text=True, env=env)
 failed = []
 
@@ -128,6 +137,24 @@ try:
         subprocess.run([os.path.join(here, "gnome-person"), "desk"], check=True)
         subprocess.Popen([os.path.join(here, "gnome-person"), "share"])
     check("sees the window", picture)
+
+    def whole():
+        """KWin loses the end of about every second one when they are asked for one after another."""
+        for turn in range(20):
+            call("observe_screen")
+        return True
+
+    check("gets twenty pictures one after another", whole)
+
+    def untold():
+        """Where the desktop does not tell which window is in front, the programs are asked."""
+        for turn in range(5):
+            told = subprocess.run([program, "--inspect-ui"], capture_output=True, text=True, env=env, timeout=10).stdout
+            if '"Skydive Fixture"' not in told:
+                return f"time {turn + 1}: {told[:200]}"
+        return True
+
+    check("finds the window in front by asking, though other programs hang", untold)
     if "places-unknown" not in sys.argv:
 
         def always():
@@ -216,6 +243,7 @@ try:
     if way == "portal":
 
         def refuses():
+            hang()
             subprocess.run([os.path.join(here, "gnome-person"), "ask"], check=True)
             try:
                 act("type_text", text="x")
