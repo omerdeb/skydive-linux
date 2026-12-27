@@ -306,8 +306,24 @@ struct Inner {
 }
 
 impl Drop for Link {
+    /// KWin keeps a script until it is told. The file stays when that failed: the next Skydive then knows what to take out.
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.script);
+        let script = self.script.clone();
+        // Of its own, for what ran the rest may be gone by now.
+        let (done, is_done) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let told = tokio::runtime::Builder::new_current_thread().enable_all().build().map(|rt| {
+                rt.block_on(async {
+                    let bus = Connection::session().await?;
+                    scripting(&bus, "unloadScript", &plugin(std::process::id())).await
+                })
+            });
+            if matches!(told, Ok(Ok(_))) {
+                let _ = std::fs::remove_file(script);
+            }
+            let _ = done.send(());
+        });
+        let _ = is_done.recv_timeout(Duration::from_secs(1));
     }
 }
 

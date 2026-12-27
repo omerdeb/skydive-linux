@@ -41,6 +41,12 @@ def crowd_kwin():
     return number.strip()
 
 
+def scripts():
+    """How many scripts KWin holds."""
+    all = subprocess.run(["gdbus", "introspect", "--session", "--dest", "org.kde.KWin", "--object-path", "/Scripting"], capture_output=True, text=True, check=True).stdout
+    return all.count("node Script")
+
+
 # As on the computer of a person: other programs have scripts in KWin, and some programs hang.
 if way == "kwin":
     print("note  the next script is number", crowd_kwin())
@@ -143,6 +149,24 @@ try:
 
         if way != "portal":
             check("sees the buttons every time, though other programs hang", always)
+
+        def leaves_nothing():
+            before = scripts()
+            for ends in ("by itself", "killed"):
+                with subprocess.Popen([program, "--mcp"], stdin=-1, stdout=-1, stderr=subprocess.DEVNULL, text=True, env=env) as again:
+                    again.stdin.write('{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "observe_screen", "arguments": {}}}\n')
+                    again.stdin.flush()
+                    again.stdout.readline()
+                    if ends == "killed":
+                        again.kill()
+                    again.stdin.close()
+            # The one that was killed is taken out by the next.
+            always()
+            time.sleep(0.5)
+            return scripts() == before or f"{before} scripts in KWin before, {scripts()} after"
+
+        if way == "kwin":
+            check("leaves nothing behind in KWin", leaves_nothing)
     if "places-unknown" in sys.argv:
         # The compositor does not tell where the windows are, so this one fills the screen, with the button at its lower edge.
         act("window", work="maximize")
