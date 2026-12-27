@@ -7,6 +7,7 @@
 **Wayland üzerinde KDE Plasma için yerel sesli, hızlı masaüstü asistanı.**
 
 [![CI](https://github.com/omerdeb/skydive-linux/actions/workflows/test.yml/badge.svg)](https://github.com/omerdeb/skydive-linux/actions/workflows/test.yml)
+[![GitHub stars](https://img.shields.io/github/stars/omerdeb/skydive-linux?style=flat)](https://github.com/omerdeb/skydive-linux/stargazers)
 [![Lisans: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](../LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-native-orange.svg)](../Cargo.toml)
 [![KDE Plasma 6 Wayland](https://img.shields.io/badge/KDE%20Plasma%206-Wayland-1d99f3.svg)](../README.md)
@@ -66,5 +67,13 @@ Başka bir aboneliğiniz varsa satıcısının kendi programını kurup onda gir
 Google AI Pro ve Ultra listede yok: Google bu planların başka uygulamalardan kullanılmasına izin vermiyor. Gemini, API anahtarıyla çalışır.
 
 Fareye ve klavyeye dokunduğunuzu fark edip duraklaması için kullanıcınızın `/dev/input` okuyabilmesi gerekir: `sudo usermod -aG input $USER`, sonra oturumu yenileyin. Bu izinle çalıştırdığınız her program da onları okuyabilir. İzin yoksa `Esc` ve kısayol yine durdurur.
+
+## Katkıda bulunma
+
+Katkılara açığız — başlangıç görevlerinin çoğu saf Rust mantığı, paketleme veya belgeler üzerinedir ve **tamamen başsız (headless)** çalışır (`cargo test --locked`; KDE Plasma veya GPU gerekmez):
+
+- Başlamadan önce [CONTRIBUTING.md](../CONTRIBUTING.md) dosyasını okuyun (sorun üstlenmeden veya PR açmadan önce depoya yıldız verin).
+- 5 dakikalık başlangıç rehberi için [Tartışma #1](https://github.com/omerdeb/skydive-linux/discussions/1) başlığına göz atın.
+- Açık [`good first issue`](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) görevlerinden birini seçin.
 
 Kaynaktan derleme, gizlilik ve teşekkürler için [README](../README.md).

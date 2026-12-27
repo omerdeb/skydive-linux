@@ -7,6 +7,7 @@
 **A native, local-voice desktop assistant for KDE Plasma on Wayland.**
 
 [![CI](https://github.com/omerdeb/skydive-linux/actions/workflows/test.yml/badge.svg)](https://github.com/omerdeb/skydive-linux/actions/workflows/test.yml)
+[![GitHub stars](https://img.shields.io/github/stars/omerdeb/skydive-linux?style=flat)](https://github.com/omerdeb/skydive-linux/stargazers)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Built with Rust](https://img.shields.io/badge/Rust-native-orange.svg)](Cargo.toml)
 [![KDE Plasma 6 Wayland](https://img.shields.io/badge/KDE%20Plasma%206-Wayland-1d99f3.svg)](README.md)
@@ -118,6 +119,14 @@ What you ask and a picture of the screen go to your provider, only when you ask 
 ## State
 
 Tested on Debian 13 with KDE Plasma 6.3 on Wayland. The portal and X11 paths for other desktops are there but have seen much less use.
+
+## Contributing
+
+Pull requests are welcome — most starter tasks target pure Rust logic, packaging, or docs and run **100% headless** (`cargo test --locked`, no KDE Plasma or GPU needed):
+
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) first (please star the repository before claiming an issue or opening a PR).
+- Start with the onboarding guide in [Discussion #1](https://github.com/omerdeb/skydive-linux/discussions/1).
+- Pick an open [`good first issue`](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
 
 ## Credits
 
