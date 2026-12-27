@@ -3,25 +3,60 @@ mod hand;
 mod keymap;
 pub mod keys;
 pub mod kwin;
+pub mod plain;
 pub mod shortcuts;
 pub mod wayland;
+pub mod wlr;
 pub mod x11;
 
 use crate::{access, commands::norm};
 use gio::prelude::*;
-use kwin::Kwin;
+use kwin::{Cover, Curtain, Kwin};
+use plain::Plain;
 use std::{
     process::Command,
     sync::{Arc, RwLock},
 };
 use wayland::{CapturedFrame, TokenCallback, WaylandPortal};
 
-/// How the desktop is reached: KWin itself on Plasma, the portal on other Wayland desktops, X11 elsewhere.
+/// How the desktop is reached: KWin itself on Plasma; X11, or the protocols of wlroots, where there are any; and the portal, which asks
+/// the person first, on GNOME.
 #[derive(Clone)]
 enum Way {
     Kwin(Kwin),
+    Plain(Plain),
     Portal(WaylandPortal),
-    X11,
+}
+
+/// Whether the session is on Wayland, whatever the windows of this program are on.
+pub fn is_wayland() -> bool {
+    std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var("XDG_SESSION_TYPE").unwrap_or_default().eq_ignore_ascii_case("wayland")
+}
+
+pub fn is_desktop(name: &str) -> bool {
+    std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_ascii_uppercase().contains(name)
+}
+
+/// Whether the person has locked the screen. Each desktop has its own name for who knows; nobody is started only to be asked.
+pub(crate) async fn is_locked(bus: &zbus::Connection) -> bool {
+    const KNOW: [(&str, &str); 5] = [
+        ("org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver"),
+        ("org.gnome.ScreenSaver", "/org/gnome/ScreenSaver"),
+        ("org.cinnamon.ScreenSaver", "/org/cinnamon/ScreenSaver"),
+        ("org.mate.ScreenSaver", "/org/mate/ScreenSaver"),
+        ("org.xfce.ScreenSaver", "/org/xfce/ScreenSaver"),
+    ];
+    for (name, path) in KNOW {
+        let there = bus.call_method(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", Some("org.freedesktop.DBus"), "NameHasOwner", &name).await;
+        if !there.is_ok_and(|m| m.body().deserialize::<bool>().unwrap_or(false)) {
+            continue;
+        }
+        let asked = tokio::time::timeout(std::time::Duration::from_millis(400), bus.call_method(Some(name), path, Some(name), "GetActive", &())).await;
+        if asked.is_ok_and(|m| m.is_ok_and(|m| m.body().deserialize::<bool>().unwrap_or(false))) {
+            return true;
+        }
+    }
+    false
 }
 
 #[derive(Clone)]
@@ -31,32 +66,50 @@ pub struct DesktopController {
     screen: Arc<RwLock<Option<(i32, i32, u32, u32)>>>,
 }
 
+/// What each desktop calls its own programs. Debian and Fedora do not always agree on the names either.
+pub const CALCULATORS: &[&str] = &["org.kde.kcalc", "org.gnome.Calculator", "kcalc", "mate-calc", "galculator", "qalculate-gtk", "io.github.Qalculate.qalculate-qt", "xcalc"];
+pub const FILES: &[&str] = &["org.kde.dolphin", "org.gnome.Nautilus", "thunar", "nemo", "caja-browser", "caja", "pcmanfm-qt", "pcmanfm", "io.elementary.files", "com.system76.CosmicFiles"];
+pub const BROWSERS: &[&str] = &["firefox-esr", "firefox", "org.mozilla.firefox", "firefox_firefox", "chromium", "chromium-browser", "google-chrome"];
+pub const TERMINALS: &[&str] = &["org.kde.konsole", "konsole", "org.gnome.Ptyxis", "org.gnome.Console", "org.gnome.Terminal", "xfce4-terminal", "mate-terminal", "qterminal", "com.system76.CosmicTerm", "Alacritty", "kitty", "foot", "xterm"];
+pub const SETTINGS: &[&str] = &["systemsettings", "org.kde.systemsettings", "org.gnome.Settings", "gnome-control-center", "xfce-settings-manager", "cinnamon-settings", "matecc", "lxqt-config", "org.buddiesofbudgie.BudgieControlCenter", "com.system76.CosmicSettings"];
+pub const EDITORS: &[&str] = &["org.kde.kwrite", "org.kde.kate", "org.gnome.TextEditor", "org.gnome.gedit", "org.xfce.mousepad", "xed", "org.x.editor", "pluma", "featherpad", "l3afpad", "com.system76.CosmicEdit"];
+pub const SCREENSHOTS: &[&str] = &["org.kde.spectacle", "org.gnome.Screenshot", "xfce4-screenshooter", "mate-screenshot", "lximage-qt-screenshot"];
+
+/// The first that is installed. Where the person has chosen a program for these, it is that one.
+pub fn first_of(ids: &[&str]) -> Option<gio::AppInfo> {
+    let installed = || ids.iter().find_map(|id| gio::DesktopAppInfo::new(&format!("{id}.desktop"))).map(|a| a.upcast());
+    let chosen = match ids {
+        _ if ids == FILES => gio::AppInfo::default_for_type("inode/directory", false),
+        _ if ids == EDITORS => gio::AppInfo::default_for_type("text/plain", false),
+        _ => None,
+    };
+    let is_known = |a: &gio::AppInfo| a.id().is_some_and(|id| ids.iter().any(|i| id.eq_ignore_ascii_case(&format!("{i}.desktop"))));
+    chosen.filter(is_known).or_else(installed).or_else(|| (ids == BROWSERS).then(|| gio::AppInfo::default_for_uri_scheme("https")).flatten())
+}
+
 /// By the name of its desktop file.
 pub fn launch(id: &str) -> Result<(), String> {
     let app = gio::DesktopAppInfo::new(id).ok_or_else(|| format!("Uygulama bulunamadı: {id}"))?;
     app.launch(&[], gio::AppLaunchContext::NONE).map_err(|e| format!("Uygulama başlatılamadı: {e}"))
 }
 
-/// Runs what X11 does, which waits, out of the threads that must not.
-async fn on_x11<T: Send + 'static>(work: impl FnOnce(x11::X11Driver) -> Result<T, String> + Send + 'static) -> Result<T, String> {
-    tokio::task::spawn_blocking(move || work(x11::X11Driver::connect()?)).await.map_err(|e| e.to_string())?
-}
-
 impl DesktopController {
     pub fn new(restore_token: Option<String>, on_token: TokenCallback) -> Self {
-        let is_wayland = std::env::var("XDG_SESSION_TYPE").unwrap_or_default().eq_ignore_ascii_case("wayland")
-            || std::env::var_os("WAYLAND_DISPLAY").is_some();
-        let way = match Kwin::new() {
-            Some(kwin) => Way::Kwin(kwin),
-            None if is_wayland => Way::Portal(WaylandPortal::new(restore_token, on_token)),
-            None => Way::X11,
+        let way = if let Some(kwin) = Kwin::new() {
+            Way::Kwin(kwin)
+        } else if !is_wayland() {
+            Way::Plain(Plain::new(Box::<x11::X11>::default()))
+        } else if let Some(wlr) = wlr::Wlr::new() {
+            Way::Plain(Plain::new(Box::new(wlr)))
+        } else {
+            Way::Portal(WaylandPortal::new(restore_token, on_token))
         };
         Self { way, screen: Arc::default() }
     }
 
     #[cfg(test)]
     pub fn none() -> Self {
-        Self { way: Way::X11, screen: Arc::default() }
+        Self { way: Way::Plain(Plain::new(Box::<x11::X11>::default())), screen: Arc::default() }
     }
 
     /// From the 0..1000 of the model to the desktop.
@@ -67,35 +120,40 @@ impl DesktopController {
     }
 
     pub fn name(&self) -> &'static str {
-        match self.way {
+        match &self.way {
             Way::Kwin(_) => "kwin",
+            Way::Plain(plain) => plain.name(),
             Way::Portal(_) => "portal",
-            Way::X11 => "x11",
         }
     }
 
-    pub fn kwin(&self) -> Option<&Kwin> {
-        if let Way::Kwin(kwin) = &self.way { Some(kwin) } else { None }
+    pub fn is_wayland(&self) -> bool {
+        self.name() != "x11"
     }
 
-    pub fn is_wayland(&self) -> bool {
-        !matches!(self.way, Way::X11)
+    /// The windows of this program get out of the way while the agent looks or acts.
+    pub fn set_curtain(&self, curtain: Curtain) {
+        match &self.way {
+            Way::Kwin(kwin) => kwin.set_curtain(curtain),
+            Way::Plain(plain) => plain.set_curtain(curtain),
+            Way::Portal(portal) => portal.set_curtain(curtain),
+        }
     }
 
     /// Whether it can act without asking the person first.
     pub fn is_connected(&self) -> bool {
         match &self.way {
             Way::Kwin(_) => true,
+            Way::Plain(plain) => plain.is_there(),
             Way::Portal(portal) => portal.is_connected(),
-            Way::X11 => x11::X11Driver::connect().is_ok(),
         }
     }
 
     pub async fn connect_portal(&self) -> Result<(), String> {
         match &self.way {
-            Way::Kwin(kwin) => kwin.desktop().await.map(|_| ()),
+            Way::Kwin(kwin) => kwin.desktop().await.map(drop),
+            Way::Plain(plain) => plain.desktop().await.map(drop),
             Way::Portal(portal) => portal.connect().await,
-            Way::X11 => on_x11(|_| Ok(())).await,
         }
     }
 
@@ -106,43 +164,105 @@ impl DesktopController {
         }
     }
 
+    /// A place on the screen where the person is working, when the desktop tells.
+    pub async fn person(&self) -> Option<(f64, f64)> {
+        let desktop = match &self.way {
+            Way::Kwin(kwin) => kwin.desktop().await,
+            Way::Plain(plain) => plain.desktop().await,
+            Way::Portal(_) => return None,
+        };
+        desktop.ok()?.screen().map(|s| (s.frame.0 + 1.0, s.frame.1 + 1.0))
+    }
+
+    /// Whether this is a moment to listen and act: the screen is not locked and the system asks for no password.
+    pub async fn is_free(&self) -> bool {
+        match &self.way {
+            Way::Kwin(kwin) => kwin.free_desktop().await.is_ok(),
+            Way::Plain(plain) => plain.free_desktop().await.is_ok(),
+            Way::Portal(portal) => portal.is_free().await,
+        }
+    }
+
+    /// The keyboard goes back to the window the person was in.
+    pub async fn return_focus(&self) {
+        match &self.way {
+            Way::Kwin(kwin) => kwin.return_focus().await,
+            Way::Plain(plain) => plain.return_focus().await,
+            // Our window lets go of it by itself.
+            Way::Portal(_) => {}
+        }
+    }
+
+    /// Something done to the window in front, or to the desktop. Gives the title of the window.
+    pub async fn window_work(&self, work: &'static str) -> Result<String, String> {
+        match &self.way {
+            Way::Kwin(kwin) => {
+                let mut with = serde_json::json!({});
+                let mut title = String::new();
+                if work == "close" {
+                    let desktop = kwin.desktop().await?;
+                    let front = desktop.front().ok_or("Açık pencere yok.")?;
+                    with = serde_json::json!({"id": front.id});
+                    title = front.title.clone();
+                }
+                kwin.window_work(work, with).await.map(|_| title)
+            }
+            Way::Plain(plain) => plain.window_work(work).await,
+            Way::Portal(portal) => {
+                // What the keys do on GNOME when nobody changed them.
+                let keys = match work {
+                    "close" => "alt+f4",
+                    "minimize" => "super+h",
+                    "maximize" => "super+up",
+                    "halfLeft" => "super+left",
+                    "halfRight" => "super+right",
+                    "showDesktop" => "super+d",
+                    "next" => "super+pagedown",
+                    "prev" => "super+pageup",
+                    "overview" => "super",
+                    _ => return Err("Bu komut bu masaüstünde yok.".into()),
+                };
+                portal.press_keys(&[keys.into()]).await.map(|_| String::new())
+            }
+        }
+    }
+
     /// The screen, and in words what is in the window in front.
     pub async fn observe(&self, may_ask: bool) -> Result<(CapturedFrame, String, String), String> {
         let (frame, tree) = match &self.way {
             Way::Kwin(kwin) => kwin.observe().await?,
-            way => {
-                let frame = match way {
-                    Way::Portal(portal) => portal.capture_frame(may_ask).await?,
-                    _ => on_x11(|x| x.capture_frame()).await?,
-                };
-                (frame, tokio::task::spawn_blocking(access::inspect_active_ui).await.ok().flatten())
+            Way::Plain(plain) => plain.observe().await?,
+            Way::Portal(portal) => {
+                let frame = portal.capture_frame(may_ask).await?;
+                let tree = tokio::task::spawn_blocking(access::inspect_active_ui).await.ok().flatten();
+                // On Wayland a program knows only the places inside its own window, and GNOME does not say where that is.
+                (frame, tree.map(access::UiTreeSnapshot::without_places))
             }
         };
         let screen = (frame.logical_x, frame.logical_y, frame.logical_w, frame.logical_h);
         if let Ok(mut seen) = self.screen.write() {
             *seen = Some(screen);
         }
-        let known = matches!(self.way, Way::Kwin(_) | Way::X11).then_some(screen);
         let app = tree.as_ref().map(|t| t.app.clone()).unwrap_or_default();
-        let words = tree.map(|t| t.format_compact(known)).unwrap_or_default();
+        let words = tree.map(|t| t.format_compact(Some(screen))).unwrap_or_default();
         Ok((frame, words, app))
     }
 
     pub async fn move_mouse(&self, nx: f64, ny: f64) -> Result<(), String> {
         match &self.way {
             Way::Kwin(kwin) => kwin.move_mouse(nx, ny).await,
+            Way::Plain(plain) => plain.move_mouse(nx, ny).await,
             Way::Portal(portal) => portal.move_mouse(nx, ny).await,
-            Way::X11 => on_x11(move |x| x.move_mouse(nx, ny)).await,
         }
     }
 
     pub async fn click(&self, nx: f64, ny: f64, button: &str, double: bool) -> Result<(), String> {
         match &self.way {
             Way::Kwin(kwin) => kwin.click(nx, ny, button, double).await,
-            Way::Portal(portal) => portal.click(nx, ny, button, double).await,
-            Way::X11 => {
-                let button = button.to_owned();
-                on_x11(move |x| x.borrowing_mouse(|| x.click(nx, ny, &button, double))).await
+            Way::Plain(plain) => plain.click(nx, ny, button, double).await,
+            Way::Portal(portal) => {
+                let _covered = portal.cover(Cover::Through).await;
+                portal.click(nx, ny, button, double).await
             }
         }
     }
@@ -150,45 +270,55 @@ impl DesktopController {
     pub async fn drag(&self, x1: f64, y1: f64, x2: f64, y2: f64) -> Result<(), String> {
         match &self.way {
             Way::Kwin(kwin) => kwin.drag((x1, y1), (x2, y2)).await,
-            Way::Portal(portal) => portal.drag(x1, y1, x2, y2).await,
-            Way::X11 => on_x11(move |x| x.borrowing_mouse(|| x.drag(x1, y1, x2, y2))).await,
+            Way::Plain(plain) => plain.drag((x1, y1), (x2, y2)).await,
+            Way::Portal(portal) => {
+                let _covered = portal.cover(Cover::Through).await;
+                portal.drag(x1, y1, x2, y2).await
+            }
         }
     }
 
     pub async fn scroll(&self, nx: f64, ny: f64, dx: i32, dy: i32) -> Result<(), String> {
         match &self.way {
             Way::Kwin(kwin) => kwin.scroll(nx, ny, dx, dy).await,
-            Way::Portal(portal) => portal.scroll(nx, ny, dx, dy).await,
-            Way::X11 => on_x11(move |x| x.borrowing_mouse(|| x.scroll(nx, ny, dx, dy))).await,
+            Way::Plain(plain) => plain.scroll(nx, ny, dx, dy).await,
+            Way::Portal(portal) => {
+                let _covered = portal.cover(Cover::Through).await;
+                portal.scroll(nx, ny, dx, dy).await
+            }
         }
     }
 
     pub async fn press_keys(&self, keys: &[String]) -> Result<(), String> {
         match &self.way {
             Way::Kwin(kwin) => kwin.press_keys(keys).await,
+            Way::Plain(plain) => plain.press_keys(keys).await,
             Way::Portal(portal) => portal.press_keys(keys).await,
-            Way::X11 => {
-                let keys = keys.to_vec();
-                on_x11(move |x| x.press_keys(&keys)).await
-            }
         }
     }
 
-    /// `paste`: at once, through the clipboard, which is given back. Only KWin does it.
+    /// `paste`: at once, through the clipboard, which is given back.
     pub async fn type_text(&self, text: &str, active_app: &str, paste: bool) -> Result<(), String> {
         match &self.way {
             Way::Kwin(kwin) => kwin.type_text(text, paste).await,
-            Way::Portal(portal) => portal.type_text(text, active_app).await,
-            Way::X11 => {
-                let text = text.to_owned();
-                on_x11(move |x| x.type_text(&text)).await
+            Way::Plain(plain) => plain.type_text(text, paste).await,
+            Way::Portal(portal) => {
+                let tree = tokio::task::spawn_blocking(access::inspect_active_ui).await.ok().flatten();
+                if tree.iter().flat_map(|t| &t.elements).any(|e| e.secret && e.focused) {
+                    return Err("Şifre alanına yazmam. Şifreyi siz girin.".into());
+                }
+                portal.type_text(text, active_app, paste).await
             }
         }
     }
 
     /// What the program says is under a point of the model's.
     pub fn element_at(&self, nx: f64, ny: f64) -> Option<access::UiElement> {
-        self.kwin()?.element_at(nx, ny)
+        match &self.way {
+            Way::Kwin(kwin) => kwin.element_at(nx, ny),
+            Way::Plain(plain) => plain.element_at(nx, ny),
+            Way::Portal(_) => None,
+        }
     }
 
     pub fn open_app(&self, query: &str) -> Result<String, String> {
@@ -198,42 +328,25 @@ impl DesktopController {
         }
         // Friendly Turkish aliases mapped to common Linux desktop IDs or names.
         let alias_candidates: &[&str] = match q.as_str() {
-            "hesap makinesi" | "hesap makinesini" | "kalkulator" | "calculator" | "calc" => {
-                &["org.kde.kcalc", "org.gnome.Calculator", "kcalc"]
-            }
-            "dosyalar" | "dosya yoneticisi" | "files" | "dolphin" => {
-                &["org.kde.dolphin", "org.gnome.Nautilus", "dolphin"]
-            }
-            "tarayici" | "firefox" | "web" | "internet" => {
-                &["firefox-esr", "firefox", "org.mozilla.firefox", "chromium", "google-chrome"]
-            }
+            "hesap makinesi" | "hesap makinesini" | "kalkulator" | "calculator" | "calc" => CALCULATORS,
+            "dosyalar" | "dosya yoneticisi" | "files" | "dolphin" => FILES,
+            "tarayici" | "firefox" | "web" | "internet" => BROWSERS,
             "chrome" | "google chrome" | "chromium" => {
-                &["google-chrome", "chromium", "com.google.Chrome"]
+                &["google-chrome", "chromium", "chromium-browser", "com.google.Chrome"]
             }
-            "terminal" | "konsol" | "konsole" | "ucbirim" | "uçbirim" => {
-                &["org.kde.konsole", "konsole", "alacritty", "kitty", "org.gnome.Terminal"]
-            }
-            "ayarlar" | "sistem ayarlari" | "settings" => {
-                &["systemsettings", "org.kde.systemsettings", "gnome-control-center"]
-            }
-            "not defteri" | "metin duzenleyici" | "editor" | "kate" | "kwrite" => {
-                &["org.kde.kate", "org.kde.kwrite", "org.gnome.TextEditor"]
-            }
-            "ekran goruntusu" | "spectacle" | "screenshot" => {
-                &["org.kde.spectacle", "gnome-screenshot"]
-            }
+            "terminal" | "konsol" | "konsole" | "ucbirim" | "uçbirim" => TERMINALS,
+            "ayarlar" | "sistem ayarlari" | "settings" => SETTINGS,
+            "not defteri" | "metin duzenleyici" | "editor" | "kate" | "kwrite" => EDITORS,
+            "ekran goruntusu" | "spectacle" | "screenshot" => SCREENSHOTS,
             "kod" | "vscode" | "vs code" | "code" => &["code", "codium"],
             "discord" | "vesktop" => &["vesktop", "discord"],
             "satranc" | "satranç" | "chess" | "skydive chess" | "satranc makinesi" | "satranç makinesi" => &["skydive-chess"],
             _ => &[],
         };
 
-        for id in alias_candidates {
-            if let Some(info) = gio::DesktopAppInfo::new(&format!("{id}.desktop")) {
-                info.launch(&[], gio::AppLaunchContext::NONE)
-                    .map_err(|e| format!("Uygulama başlatılamadı: {e}"))?;
-                return Ok(format!("{} açıldı.", info.name()));
-            }
+        if let Some(app) = first_of(alias_candidates) {
+            app.launch(&[], gio::AppLaunchContext::NONE).map_err(|e| format!("Uygulama başlatılamadı: {e}"))?;
+            return Ok(format!("{} açıldı.", app.name()));
         }
 
         // Fuzzy search all installed desktop apps.

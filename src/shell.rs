@@ -1,4 +1,5 @@
-//! Windows over all others, through layer-shell. The library is opened by hand: without it the program still runs, on X11.
+//! Windows over all others, through layer-shell. X11 and GNOME have no such thing: there they are windows of X11 that stay above, which
+//! GNOME shows too. The library is opened by hand, so that the program also runs without it.
 use crate::desktop::kwin::Frame;
 use gtk::prelude::*;
 use std::{cell::RefCell, ffi::c_void, sync::OnceLock};
@@ -62,6 +63,69 @@ impl Library {
     }
 }
 
+/// Before GTK starts. A compositor without layers decides itself where a window goes; one of X11 may still say it.
+pub fn choose_backend() {
+    let is_unsaid = std::env::var_os("GDK_BACKEND").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_some() && std::env::var_os("DISPLAY").is_some();
+    if is_unsaid && !crate::desktop::wlr::has_layers() {
+        std::env::set_var("GDK_BACKEND", "x11");
+    }
+}
+
+pub fn is_layered() -> bool {
+    library().is_some()
+}
+
+/// Whether what is transparent in a window can be seen through. Without a compositor it would be black.
+pub fn is_composited(window: &gtk::Window) -> bool {
+    is_layered() || gtk::prelude::WidgetExt::screen(window).is_none_or(|s| s.is_composited())
+}
+
+/// From the points of the desktop to those of GTK, which are larger on an X11 screen with small pixels.
+pub fn to_gtk((x, y): (f64, f64)) -> (f64, f64) {
+    let scale = match gdk::Display::default().and_then(|d| d.monitor(0)) {
+        Some(monitor) if !is_layered() && !crate::desktop::is_wayland() => monitor.scale_factor().max(1) as f64,
+        _ => 1.0,
+    };
+    (x / scale, y / scale)
+}
+
+/// The number X11 knows a window by, and what time it is for X11: it gives the keyboard only to who asks with a time.
+fn on_x11(window: &gtk::Window) -> Option<(u32, u32)> {
+    let gdk_window = window.window()?;
+    if !gdk_window.display().backend().is_x11() {
+        return None;
+    }
+    unsafe {
+        let library = libloading::os::unix::Library::this();
+        let id = *library.get::<unsafe extern "C" fn(*mut gdk::ffi::GdkWindow) -> std::ffi::c_ulong>(b"gdk_x11_window_get_xid\0").ok()?;
+        let time = *library.get::<unsafe extern "C" fn(*mut gdk::ffi::GdkWindow) -> u32>(b"gdk_x11_get_server_time\0").ok()?;
+        Some((id(gdk_window.as_ptr()) as u32, time(gdk_window.as_ptr())))
+    }
+}
+
+/// It is shown, and what is typed goes to it.
+pub fn present(window: &gtk::Window) {
+    window.show();
+    match on_x11(window) {
+        Some((id, time)) => {
+            window.present_with_time(time);
+            crate::desktop::x11::take_keyboard(id, time);
+        }
+        None => window.present(),
+    }
+}
+
+/// Gives the keyboard back. A layer only has to be told; a window of X11 has it until it is gone.
+pub fn let_go(window: &gtk::Window, stays: bool) {
+    set_keyboard(window, Keyboard::None);
+    if !is_layered() && window.is_visible() {
+        window.hide();
+        if stays {
+            window.show();
+        }
+    }
+}
+
 fn raw(window: &gtk::Window) -> Window {
     window.as_ptr()
 }
@@ -78,7 +142,11 @@ pub fn prepare(window: &gtk::Window, name: &std::ffi::CStr, place: Place) {
     }
     let Some(library) = library() else {
         window.set_keep_above(true);
-        window.set_type_hint(gdk::WindowTypeHint::Dock);
+        window.stick();
+        window.set_type_hint(gdk::WindowTypeHint::Utility);
+        // Where it says, not where the window manager finds room.
+        window.set_geometry_hints(None::<&gtk::Widget>, None, gdk::WindowHints::USER_POS);
+        set_keyboard(window, Keyboard::None);
         return;
     };
     let w = raw(window);
@@ -103,7 +171,10 @@ pub fn prepare(window: &gtk::Window, name: &std::ffi::CStr, place: Place) {
 pub fn set_keyboard(window: &gtk::Window, keyboard: Keyboard) {
     match library() {
         Some(library) => unsafe { library.call::<unsafe extern "C" fn(Window, i32)>("gtk_layer_set_keyboard_mode", |f| f(raw(window), keyboard as i32)) },
-        None => window.set_accept_focus(!matches!(keyboard, Keyboard::None)),
+        None => {
+            window.set_accept_focus(!matches!(keyboard, Keyboard::None));
+            window.set_focus_on_map(!matches!(keyboard, Keyboard::None));
+        }
     }
 }
 

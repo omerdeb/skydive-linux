@@ -59,9 +59,65 @@ fn devices() -> Vec<File> {
         .collect()
 }
 
-/// Whether this person may read them, which is up to the group `input`.
+/// Whether it can be known: the person may read the devices, which is up to the group `input`, or X11 tells.
 pub fn is_seen() -> bool {
-    !devices().is_empty()
+    !devices().is_empty() || x11::Presses::new().is_some()
+}
+
+/// X11 tells every program what is pressed. Here too, only that something was, and whether it was Esc.
+mod x11 {
+    use super::Deed;
+    use x11rb::{
+        connection::Connection,
+        protocol::{
+            xinput::{ConnectionExt as _, Device, EventMask, XIEventMask},
+            Event,
+        },
+        rust_connection::RustConnection,
+    };
+
+    const ESCAPE: u32 = 0xff1b;
+
+    pub struct Presses {
+        x: RustConnection,
+        /// What this program presses itself comes from these.
+        ours: Vec<u16>,
+        escape: Option<u32>,
+    }
+
+    impl Presses {
+        /// Not on Wayland: the server that is there sees only its own windows.
+        pub fn new() -> Option<Self> {
+            use x11rb::protocol::xproto::ConnectionExt as _;
+            if crate::desktop::is_wayland() {
+                return None;
+            }
+            let (x, number) = RustConnection::connect(None).ok()?;
+            let root = x.setup().roots[number].root;
+            x.xinput_xi_query_version(2, 2).ok()?.reply().ok()?;
+            let all = x.xinput_xi_query_device(Device::ALL).ok()?.reply().ok()?;
+            let ours = all.infos.iter().filter(|i| String::from_utf8_lossy(&i.name).contains("XTEST")).map(|i| i.deviceid).collect();
+            let (first, last) = (x.setup().min_keycode, x.setup().max_keycode);
+            let map = x.get_keyboard_mapping(first, last - first + 1).ok()?.reply().ok()?;
+            let escape = map.keysyms.chunks_exact(map.keysyms_per_keycode.max(1) as usize).position(|k| k[0] == ESCAPE).map(|i| i as u32 + first as u32);
+            let wanted = EventMask { deviceid: Device::ALL_MASTER.into(), mask: vec![XIEventMask::RAW_KEY_PRESS | XIEventMask::RAW_BUTTON_PRESS] };
+            x.xinput_xi_select_events(root, &[wanted]).ok()?.check().ok()?;
+            Some(Self { x, ours, escape })
+        }
+
+        /// `None` when there is nothing for now.
+        pub fn next(&self) -> Result<Option<Deed>, ()> {
+            while let Some(event) = self.x.poll_for_event().map_err(drop)? {
+                match event {
+                    Event::XinputRawKeyPress(e) if !self.ours.contains(&e.sourceid) => return Ok(Some(if Some(e.detail) == self.escape { Deed::Escape } else { Deed::Key })),
+                    // From 4 on it is the wheel.
+                    Event::XinputRawButtonPress(e) if !self.ours.contains(&e.sourceid) && e.detail < 4 => return Ok(Some(Deed::Click)),
+                    _ => {}
+                }
+            }
+            Ok(None)
+        }
+    }
 }
 
 fn deeds(bytes: &[u8]) -> impl Iterator<Item = Deed> + '_ {
@@ -99,6 +155,16 @@ impl Watch {
         let watch = self.clone();
         let _ = std::thread::Builder::new().name("person".into()).spawn(move || {
             let mut files = devices();
+            if let Some(presses) = files.is_empty().then(x11::Presses::new).flatten() {
+                while watch.current.load(Ordering::SeqCst) == own {
+                    match presses.next() {
+                        Ok(Some(deed)) => (watch.tell)(deed),
+                        Ok(None) => std::thread::sleep(std::time::Duration::from_millis(25)),
+                        Err(()) => return,
+                    }
+                }
+                return;
+            }
             let mut bytes = [0u8; EVENT * 32];
             while watch.current.load(Ordering::SeqCst) == own && !files.is_empty() {
                 let mut waiting: Vec<_> = files.iter().map(|f| libc::pollfd { fd: f.as_raw_fd(), events: libc::POLLIN, revents: 0 }).collect();

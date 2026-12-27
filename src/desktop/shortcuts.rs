@@ -1,7 +1,9 @@
-//! The global shortcut. On Plasma through KGlobalAccel, which asks nothing and says when the keys are let go; elsewhere through
-//! the portal.
+//! The global shortcut. On Plasma through KGlobalAccel, which asks nothing and says when the keys are let go; on X11 the keys are taken
+//! from the server; Sway and Hyprland are told to start `skydive-linux --talk`; elsewhere it is the portal, or the settings of GNOME.
+use super::{wlr, x11};
 use futures::StreamExt;
-use std::collections::HashMap;
+use gio::prelude::*;
+use std::{collections::HashMap, os::fd::AsRawFd, time::Duration};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use zbus::{
     zvariant::{OwnedObjectPath, OwnedValue, Value},
@@ -42,10 +44,20 @@ impl Shortcuts {
         let _ = std::thread::Builder::new().name("global-shortcuts".into()).spawn(move || {
             let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
             rt.block_on(async {
-                let is_plasma = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_ascii_uppercase().contains("KDE");
-                let done = if is_plasma { run_plasma(&tx, receiver, keys).await } else { run_portal(&tx, &keys).await };
+                let done = if super::is_desktop("KDE") {
+                    run_plasma(&tx, receiver, keys).await.map_err(|e| e.to_string())
+                } else if !super::is_wayland() {
+                    run_x11(&tx, receiver, keys).await
+                } else if wlr::is_sway() || wlr::is_hyprland() {
+                    run_told(&tx, receiver, keys).await
+                } else if let Err(e) = run_portal(&tx, &keys).await {
+                    eprintln!("shortcut portal: {e}");
+                    run_gnome(&tx, receiver, keys).await
+                } else {
+                    Ok(())
+                };
                 if let Err(e) = done {
-                    let _ = tx.send(ShortcutEvent::Refused(e.to_string()));
+                    let _ = tx.send(ShortcutEvent::Refused(e));
                 }
             });
         });
@@ -121,7 +133,6 @@ async fn run_plasma(tx: &UnboundedSender<ShortcutEvent>, mut orders: UnboundedRe
     let bus = Connection::session().await?;
     let talk = [COMPONENT, TALK, "Skydive Linux", "Skydive ile konuş"];
     let stop = [COMPONENT, STOP, "Skydive Linux", "Durdur"];
-    let refused = |keys: &str| ShortcutEvent::Refused(format!("{keys} kısayolu kullanılamıyor. Ayarlar'dan başka bir tane seçin."));
     let rule = MatchRule::builder().msg_type(zbus::message::Type::Signal).interface("org.kde.kglobalaccel.Component")?.build();
     let mut signals = MessageStream::for_match_rule(rule, &bus, None).await?;
     if !set_keys(&bus, &talk, qt_key(&keys).unwrap_or(0)).await? {
@@ -167,8 +178,259 @@ async fn run_plasma(tx: &UnboundedSender<ShortcutEvent>, mut orders: UnboundedRe
     }
 }
 
+fn refused(keys: &str) -> ShortcutEvent {
+    ShortcutEvent::Refused(format!("{keys} kısayolu kullanılamıyor. Ayarlar'dan başka bir tane seçin."))
+}
+
+/// What a person ties to keys where no program can.
+fn order(name: &str) -> String {
+    let program = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "skydive-linux".into());
+    format!("'{program}' --{name}")
+}
+
+mod grab {
+    use super::x11;
+    use x11rb::{
+        connection::Connection,
+        protocol::{
+            xproto::{ConnectionExt as _, GrabMode, KeyButMask, ModMask},
+            Event,
+        },
+        rust_connection::RustConnection,
+    };
+
+    /// Caps Lock and Num Lock are on or off, and mean nothing for a shortcut.
+    const LOCKS: [u16; 4] = [0, 2, 16, 18];
+
+    #[derive(Clone, Copy, PartialEq)]
+    pub struct Taken {
+        pub key: u8,
+        held: u16,
+    }
+
+    pub struct Keys {
+        pub x: RustConnection,
+        root: u32,
+    }
+
+    impl Keys {
+        pub fn new() -> Result<Self, String> {
+            let (x, number) = RustConnection::connect(None).map_err(|e| e.to_string())?;
+            let root = x.setup().roots[number].root;
+            Ok(Self { x, root })
+        }
+
+        /// `None` when another program has them, or the keyboard does not.
+        pub fn take(&self, keys: &str) -> Option<Taken> {
+            let (key, held) = x11::grabbed(keys, &self.x)?;
+            let taken = Taken { key, held: held.into() };
+            let is_ours = LOCKS.iter().all(|lock| {
+                let asked = self.x.grab_key(false, self.root, ModMask::from(taken.held | lock), key, GrabMode::ASYNC, GrabMode::ASYNC);
+                asked.is_ok_and(|c| c.check().is_ok())
+            });
+            if !is_ours {
+                self.give_back(taken);
+            }
+            is_ours.then_some(taken)
+        }
+
+        pub fn give_back(&self, taken: Taken) {
+            for lock in LOCKS {
+                let _ = self.x.ungrab_key(taken.key, self.root, ModMask::from(taken.held | lock));
+            }
+            let _ = self.x.flush();
+        }
+
+        pub fn next(&self) -> Result<Option<Event>, String> {
+            self.x.poll_for_event().map_err(|e| e.to_string())
+        }
+    }
+
+    pub fn is_held(taken: Taken, state: KeyButMask) -> bool {
+        u16::from(state) & 0xff & !18 == taken.held
+    }
+}
+
+async fn run_x11(tx: &UnboundedSender<ShortcutEvent>, mut orders: UnboundedReceiver<Order>, mut keys: String) -> Result<(), String> {
+    use x11rb::protocol::Event;
+    let own = grab::Keys::new()?;
+    // Its number stays the same socket: `own` lives longer.
+    let socket = unsafe { tokio::io::unix::AsyncFd::register(own.x.stream().as_raw_fd()) }.map_err(|e| e.to_string())?;
+    let mut talk = own.take(&keys);
+    if talk.is_none() {
+        let _ = tx.send(refused(&keys));
+    }
+    let mut stop: Option<grab::Taken> = None;
+    // A key that is held is let go and pressed again at the same instant.
+    let mut let_go: Option<u32> = None;
+    loop {
+        while let Some(event) = own.next()? {
+            match event {
+                Event::KeyPress(e) if talk.is_some_and(|t| t.key == e.detail && grab::is_held(t, e.state)) => {
+                    let_go = None;
+                    let _ = tx.send(ShortcutEvent::Pressed);
+                }
+                Event::KeyPress(e) if stop.is_some_and(|t| t.key == e.detail) => {
+                    let _ = tx.send(ShortcutEvent::Escape);
+                }
+                Event::KeyRelease(e) if talk.is_some_and(|t| t.key == e.detail) => let_go = Some(e.time),
+                // Another layout: the same letter may be on another key.
+                Event::MappingNotify(_) => {
+                    if let Some(old) = talk.take() {
+                        own.give_back(old);
+                    }
+                    talk = own.take(&keys);
+                }
+                _ => {}
+            }
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_millis(12)), if let_go.is_some() => {
+                if own.next()?.is_none() {
+                    let _ = tx.send(ShortcutEvent::Released);
+                }
+                let_go = None;
+            }
+            ready = socket.readable() => ready.map_err(|e| e.to_string())?.clear_ready(),
+            order = orders.recv() => match order {
+                Some(Order::Keys(new)) => {
+                    if let Some(old) = talk.take() {
+                        own.give_back(old);
+                    }
+                    talk = own.take(&new);
+                    if talk.is_none() {
+                        let _ = tx.send(refused(&new));
+                    }
+                    keys = new;
+                }
+                Some(Order::Escape(on)) => {
+                    if let Some(old) = stop.take() {
+                        own.give_back(old);
+                    }
+                    stop = if on { own.take("escape") } else { None };
+                }
+                None => return Ok(()),
+            },
+        }
+    }
+}
+
+/// "CTRL+ALT+space" as Sway ("Control+Mod1+space") or Hyprland ("CTRL ALT,space") writes it.
+fn as_told(keys: &str, sway: bool) -> Option<String> {
+    let mut parts: Vec<&str> = keys.split('+').map(str::trim).collect();
+    let key = parts.pop().filter(|k| !k.is_empty())?;
+    let key = match key.to_ascii_lowercase().as_str() {
+        k @ ("escape" | "return" | "tab" | "print" | "home" | "end" | "insert" | "pause") => k[..1].to_uppercase() + &k[1..],
+        "enter" => "Return".into(),
+        "backspace" => "BackSpace".into(),
+        "pageup" => "Prior".into(),
+        "pagedown" => "Next".into(),
+        k if k.starts_with('f') && k.len() > 1 => k.to_uppercase(),
+        k => k.to_owned(),
+    };
+    let held = parts.into_iter().map(|p| {
+        Some(match (p.to_ascii_lowercase().as_str(), sway) {
+            ("ctrl" | "control", true) => "Control",
+            ("ctrl" | "control", false) => "CTRL",
+            ("shift", true) => "Shift",
+            ("shift", false) => "SHIFT",
+            ("alt", true) => "Mod1",
+            ("alt", false) => "ALT",
+            ("meta" | "super" | "logo", true) => "Mod4",
+            ("meta" | "super" | "logo", false) => "SUPER",
+            _ => return None,
+        })
+    });
+    let held: Vec<&str> = held.collect::<Option<_>>()?;
+    Some(if sway { held.into_iter().chain([key.as_str()]).collect::<Vec<_>>().join("+") } else { format!("{},{key}", held.join(" ")) })
+}
+
+/// Only for as long as this program runs: the settings of the person are not touched.
+fn tie(keys: &str, order: Option<&str>) -> bool {
+    let sway = wlr::is_sway();
+    let Some(keys) = as_told(keys, sway) else { return false };
+    let done = match (sway, order) {
+        (true, Some(order)) => std::process::Command::new("swaymsg").args(["-q", "--", &format!("bindsym --no-warn {keys} exec {order}")]).output(),
+        (true, None) => std::process::Command::new("swaymsg").args(["-q", "--", &format!("unbindsym {keys}")]).output(),
+        (false, Some(order)) => std::process::Command::new("hyprctl").args(["keyword", "bind", &format!("{keys},exec,{order}")]).output(),
+        (false, None) => std::process::Command::new("hyprctl").args(["keyword", "unbind", &keys]).output(),
+    };
+    done.is_ok_and(|o| o.status.success() && (sway || String::from_utf8_lossy(&o.stdout).trim() == "ok"))
+}
+
+async fn run_told(tx: &UnboundedSender<ShortcutEvent>, mut orders: UnboundedReceiver<Order>, mut keys: String) -> Result<(), String> {
+    if !tie(&keys, Some(&order("talk"))) {
+        let _ = tx.send(refused(&keys));
+    }
+    let mut has_escape = false;
+    while let Some(asked) = orders.recv().await {
+        match asked {
+            Order::Keys(new) => {
+                tie(&keys, None);
+                if !tie(&new, Some(&order("talk"))) {
+                    let _ = tx.send(refused(&new));
+                }
+                keys = new;
+            }
+            Order::Escape(on) if on != has_escape => {
+                tie("escape", on.then(|| order("stop")).as_deref());
+                has_escape = on;
+            }
+            Order::Escape(_) => {}
+        }
+    }
+    tie(&keys, None);
+    if has_escape {
+        tie("escape", None);
+    }
+    Ok(())
+}
+
+/// "CTRL+ALT+space" as GTK writes it: "<Control><Alt>space".
+fn as_gtk(keys: &str) -> Option<String> {
+    let told = as_told(keys, true)?;
+    let (held, key) = told.rsplit_once('+').unwrap_or(("", &told));
+    let held: String = held.split('+').filter(|h| !h.is_empty()).map(|h| match h { "Mod1" => "<Alt>", "Mod4" => "<Super>", "Shift" => "<Shift>", _ => "<Control>" }).collect();
+    Some(held + key)
+}
+
+/// GNOME before 48 has no portal for it: it is one of the shortcuts the person sees in the settings, and starts `--talk`.
+async fn run_gnome(tx: &UnboundedSender<ShortcutEvent>, mut orders: UnboundedReceiver<Order>, keys: String) -> Result<(), String> {
+    const ALL: &str = "org.gnome.settings-daemon.plugins.media-keys";
+    const OWN: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/skydive-linux/";
+    let by_hand = || format!("Bu masaüstü kısayolu programlara bırakmıyor. Klavye ayarlarında {keys} için şu komutu ekleyin: {}", order("talk"));
+    let one = format!("{ALL}.custom-keybinding");
+    let has = |name: &str| gio::SettingsSchemaSource::default().is_some_and(|s| s.lookup(name, true).is_some());
+    if !super::is_desktop("GNOME") || !has(ALL) || !has(&one) {
+        return Err(by_hand());
+    }
+    let set = |keys: &str| -> Option<()> {
+        let own = gio::Settings::with_path(&one, OWN);
+        own.set_string("name", "Skydive Linux").ok()?;
+        own.set_string("command", &order("talk")).ok()?;
+        own.set_string("binding", &as_gtk(keys)?).ok()?;
+        let all = gio::Settings::new(ALL);
+        let mut paths: Vec<String> = all.strv("custom-keybindings").iter().map(|p| p.to_string()).collect();
+        if !paths.iter().any(|p| p == OWN) {
+            paths.push(OWN.into());
+            all.set_strv("custom-keybindings", paths.as_slice()).ok()?;
+        }
+        gio::Settings::sync();
+        Some(())
+    };
+    set(&keys).ok_or_else(by_hand)?;
+    while let Some(asked) = orders.recv().await {
+        match asked {
+            Order::Keys(new) if set(&new).is_none() => drop(tx.send(refused(&new))),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 async fn run_portal(tx: &UnboundedSender<ShortcutEvent>, keys: &str) -> zbus::Result<()> {
     let bus = Connection::session().await?;
+    super::wayland::introduce(&bus).await;
     let rule_resp = MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .sender(SERVICE)?
@@ -216,7 +478,11 @@ async fn run_portal(tx: &UnboundedSender<ShortcutEvent>, keys: &str) -> zbus::Re
         )
         .await?;
     let bind_req: OwnedObjectPath = bind_reply.body().deserialize()?;
-    let _ = wait_response(&mut responses, &bind_req).await;
+    // The person may be asked, and take their time.
+    match wait_response(&mut responses, &bind_req).await {
+        Some((0, _)) => {}
+        _ => return Err(zbus::Error::Failure("BindShortcuts".into())),
+    }
 
     while let Some(Ok(msg)) = activated.next().await {
         if let Ok((sess, id, _ts, _opts)) =
@@ -241,7 +507,7 @@ async fn wait_response(
     stream: &mut MessageStream,
     expected_path: &OwnedObjectPath,
 ) -> Option<(u32, HashMap<String, OwnedValue>)> {
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     loop {
         let msg = tokio::time::timeout_at(deadline, stream.next()).await.ok()??.ok()?;
         let header = msg.header();
@@ -274,6 +540,17 @@ async fn wait_session_handle(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keys_as_others_write_them() {
+        assert_eq!(as_told("CTRL+ALT+space", true).as_deref(), Some("Control+Mod1+space"));
+        assert_eq!(as_told("CTRL+ALT+space", false).as_deref(), Some("CTRL ALT,space"));
+        assert_eq!(as_told("escape", true).as_deref(), Some("Escape"));
+        assert_eq!(as_told("escape", false).as_deref(), Some(",Escape"));
+        assert_eq!(as_told("Hyper+x", true), None);
+        assert_eq!(as_gtk("CTRL+ALT+space").as_deref(), Some("<Control><Alt>space"));
+        assert_eq!(as_gtk("Meta+F5").as_deref(), Some("<Super>F5"));
+    }
 
     #[test]
     fn keys_as_qt_counts_them() {

@@ -609,9 +609,7 @@ impl AgentRuntime {
         self.paste = cfg.paste;
         self.pace = cfg.pace;
         self.tell(AgentEvent::Thinking);
-        if let Some(kwin) = self.desktop.kwin() {
-            kwin.return_focus().await;
-        }
+        self.desktop.return_focus().await;
         let prompt = prompt.trim().to_owned();
         if audio_wav.is_none() && cfg.mode == AgentMode::Act {
             let said = prompt.clone();
@@ -787,9 +785,7 @@ impl AgentRuntime {
                         Word::Approve(_) => {}
                     }
                 };
-                if let Some(kwin) = self.desktop.kwin() {
-                    kwin.return_focus().await;
-                }
+                self.desktop.return_focus().await;
                 self.history.push(Message::tool_result(call.id, format!("Kullanıcının yanıtı: {answer}"), None));
                 self.tell(AgentEvent::Thinking);
                 continue;
@@ -874,6 +870,11 @@ impl AgentRuntime {
                 for step in steps {
                     let title = step.label();
                     self.tell(AgentEvent::Doing { title: title.clone(), dry: false });
+                    if let Some(work) = step.desktop_work().filter(|_| self.desktop.name() != "kwin") {
+                        self.desktop.window_work(work).await?;
+                        said.push(title);
+                        continue;
+                    }
                     let answer = tokio::task::spawn_blocking(move || step.run()).await.map_err(|e| e.to_string())??;
                     said.push(if answer == "İstek gönderildi." { title } else { answer });
                 }
@@ -890,16 +891,13 @@ impl AgentRuntime {
                 format!("{name} açıldı")
             }
             Job::Window { work, done } => {
-                self.kwin()?.window_work(work, json!({})).await?;
+                self.desktop.window_work(work).await?;
                 done.into()
             }
-            Job::CloseWindow => {
-                let kwin = self.kwin()?;
-                let desktop = kwin.desktop().await?;
-                let front = desktop.front().ok_or("Açık pencere yok.")?;
-                kwin.window_work("close", json!({"id": front.id})).await?;
-                format!("Kapatıldı: {}", front.title)
-            }
+            Job::CloseWindow => match self.desktop.window_work("close").await? {
+                title if title.is_empty() => "Pencere kapatıldı.".into(),
+                title => format!("Kapatıldı: {title}"),
+            },
             Job::Media { method, done } => {
                 crate::media::player(method).await?;
                 done.into()
@@ -907,10 +905,6 @@ impl AgentRuntime {
         };
         self.tell(AgentEvent::Done { summary: done.clone() });
         Ok(done)
-    }
-
-    fn kwin(&self) -> Result<&crate::desktop::kwin::Kwin, String> {
-        self.desktop.kwin().ok_or_else(|| "Bu komut yalnız KDE Plasma'da çalışır.".into())
     }
 
     /// Where a call is about to act. What the person is asked about is circled.

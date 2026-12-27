@@ -92,11 +92,11 @@ impl Window {
     }
 
     /// The windows in which the system asks the person for a password are only for the person.
-    fn asks_for_password(&self) -> bool {
+    pub(super) fn asks_for_password(&self) -> bool {
         let is = |name: &str| {
             let name = name.to_ascii_lowercase();
             !name.contains("kwalletmanager")
-                && ["polkit", "pinentry", "kwalletd", "ksecretd", "gcr-prompter", "askpass", "kdesu"].iter().any(|n| name.contains(n))
+                && ["polkit", "policykit", "pinentry", "kwalletd", "ksecretd", "gcr-prompter", "askpass", "kdesu"].iter().any(|n| name.contains(n))
         };
         // A program may say any name of itself, but not run from another file.
         let file = std::fs::read_link(format!("/proc/{}/exe", self.pid)).ok();
@@ -165,9 +165,25 @@ struct Link {
 
 /// What the model was last shown: its coordinates are inside that screen.
 #[derive(Clone, Default)]
-struct Seen {
-    screen: Option<Frame>,
-    tree: Option<UiTreeSnapshot>,
+pub(super) struct Seen {
+    pub screen: Option<Frame>,
+    pub tree: Option<UiTreeSnapshot>,
+}
+
+impl Seen {
+    /// From the 0..1000 of the model to the desktop.
+    pub fn place(&self, x: f64, y: f64) -> Result<(f64, f64), String> {
+        let screen = self.screen.ok_or("Önce ekrana bakılmalı (observe_screen).")?;
+        let (dx, dy) = keys::denormalize(x, y, screen.2 as u32, screen.3 as u32);
+        Ok((screen.0 + dx, screen.1 + dy))
+    }
+
+    /// The smallest thing the program says is there, in the desktop.
+    pub fn element_at(&self, x: f64, y: f64) -> Option<access::UiElement> {
+        let (x, y) = self.place(x, y).ok()?;
+        let there = self.tree.iter().flat_map(|t| &t.elements).filter(|e| Frame(e.x as f64, e.y as f64, e.w as f64, e.h as f64).holds(x, y));
+        there.min_by_key(|e| e.w as i64 * e.h as i64).cloned()
+    }
 }
 
 /// What the windows of this program do while the agent looks or acts.
@@ -184,7 +200,15 @@ pub enum Cover {
 pub type Curtain = Arc<dyn Fn(Cover) -> oneshot::Receiver<()> + Send + Sync>;
 
 /// Puts them back, also when the work was stopped halfway.
-struct Covered(Option<Curtain>);
+pub(super) struct Covered(Option<Curtain>);
+
+pub(super) async fn covered(curtain: Option<Curtain>, cover: Cover) -> Covered {
+    let covered = Covered(curtain.clone());
+    if let Some(curtain) = curtain {
+        let _ = tokio::time::timeout(Duration::from_millis(400), curtain(cover)).await;
+    }
+    covered
+}
 
 impl Drop for Covered {
     fn drop(&mut self) {
@@ -259,11 +283,7 @@ impl Kwin {
 
     async fn cover(&self, cover: Cover) -> Covered {
         let curtain = self.0.curtain.read().unwrap().clone();
-        let covered = Covered(curtain.clone());
-        if let Some(curtain) = curtain {
-            let _ = tokio::time::timeout(Duration::from_millis(400), curtain(cover)).await;
-        }
-        covered
+        covered(curtain, cover).await
     }
 
     async fn link(&self) -> Result<&Link, String> {
@@ -326,15 +346,7 @@ impl Kwin {
         if desktop.windows.iter().any(Window::asks_for_password) {
             return Err("Sistem şifre soruyor. Bunu yalnız siz yanıtlayabilirsiniz.".into());
         }
-        let locked = self
-            .link()
-            .await?
-            .bus
-            .call_method(Some("org.freedesktop.ScreenSaver"), "/org/freedesktop/ScreenSaver", Some("org.freedesktop.ScreenSaver"), "GetActive", &())
-            .await
-            .ok()
-            .and_then(|m| m.body().deserialize::<bool>().ok());
-        if locked == Some(true) {
+        if super::is_locked(&self.link().await?.bus).await {
             return Err("Ekran kilitli.".into());
         }
         Ok(desktop)
@@ -435,19 +447,12 @@ impl Kwin {
         Picture::new(&bytes, width, height, stride, format)
     }
 
-    /// From the 0..1000 of the model to the desktop.
-    pub fn place(&self, x: f64, y: f64) -> Result<(f64, f64), String> {
-        let screen = self.0.seen.read().unwrap().screen.ok_or("Önce ekrana bakılmalı (observe_screen).")?;
-        let (dx, dy) = keys::denormalize(x, y, screen.2 as u32, screen.3 as u32);
-        Ok((screen.0 + dx, screen.1 + dy))
+    fn place(&self, x: f64, y: f64) -> Result<(f64, f64), String> {
+        self.0.seen.read().unwrap().place(x, y)
     }
 
-    /// The smallest thing the program says is there, in the desktop.
     pub fn element_at(&self, x: f64, y: f64) -> Option<access::UiElement> {
-        let (x, y) = self.place(x, y).ok()?;
-        let seen = self.0.seen.read().unwrap();
-        let there = seen.tree.iter().flat_map(|t| &t.elements).filter(|e| Frame(e.x as f64, e.y as f64, e.w as f64, e.h as f64).holds(x, y));
-        there.min_by_key(|e| e.w as i64 * e.h as i64).cloned()
+        self.0.seen.read().unwrap().element_at(x, y)
     }
 
     fn hand<T>(&self, work: impl FnOnce(&mut Hand) -> Result<T, String>) -> Result<T, String> {
@@ -498,7 +503,7 @@ impl Kwin {
             return false;
         }
         let origin = (front.surface.0 as i32, front.surface.1 as i32);
-        let done = tokio::task::spawn_blocking(move || access::press(front.pid, &front.title, origin, &element)).await.unwrap_or(false);
+        let done = tokio::task::spawn_blocking(move || access::press(front.pid, &front.title, Some(origin), &element)).await.unwrap_or(false);
         if done {
             *self.0.pressed.lock().unwrap() = Some(place);
         }
@@ -594,14 +599,7 @@ impl Kwin {
             }
             return Ok(());
         }
-        let text = text.to_owned();
-        let lent = tokio::task::spawn_blocking(move || super::clipboard::lend(&text)).await.map_err(|e| e.to_string())??;
-        // KWin tells the program in front about it before the keys arrive.
-        tokio::time::sleep(Duration::from_millis(60)).await;
-        let pasted = self.hand(|h| h.paste(terminal, layout));
-        tokio::time::sleep(Duration::from_millis(400)).await;
-        let _ = tokio::task::spawn_blocking(move || lent.give_back()).await;
-        pasted
+        super::clipboard::pasting(text, async { self.hand(|h| h.paste(terminal, layout)) }).await
     }
 }
 
@@ -636,10 +634,10 @@ impl Link {
 }
 
 /// What KWin gives, as red, green and blue.
-struct Picture(image::RgbImage);
+pub struct Picture(image::RgbImage);
 
 impl Picture {
-    fn new(bytes: &[u8], width: usize, height: usize, stride: usize, format: usize) -> Result<Self, String> {
+    pub fn new(bytes: &[u8], width: usize, height: usize, stride: usize, format: usize) -> Result<Self, String> {
         if bytes.len() < stride * height {
             return Err("Ekran görüntüsü yarım geldi.".into());
         }
@@ -655,11 +653,15 @@ impl Picture {
                 rgb.extend(order.map(|i| p[i]));
             }
         }
-        image::RgbImage::from_raw(width as u32, height as u32, rgb).map(Self).ok_or_else(|| "Görüntü okunamadı.".into())
+        Self::of_rgb(width as u32, height as u32, rgb)
+    }
+
+    pub fn of_rgb(width: u32, height: u32, rgb: Vec<u8>) -> Result<Self, String> {
+        image::RgbImage::from_raw(width, height, rgb).map(Self).ok_or_else(|| "Görüntü okunamadı.".into())
     }
 
     /// In parts of the whole.
-    fn black_out(&mut self, x: f64, y: f64, w: f64, h: f64) {
+    pub fn black_out(&mut self, x: f64, y: f64, w: f64, h: f64) {
         let (width, height) = self.0.dimensions();
         let at = |part: f64, all: u32| (part * all as f64).clamp(0.0, all as f64) as u32;
         for py in at(y, height)..at(y + h, height) {
@@ -669,7 +671,7 @@ impl Picture {
         }
     }
 
-    fn encode(self, logical: (i32, i32, u32, u32)) -> Result<CapturedFrame, String> {
+    pub fn encode(self, logical: (i32, i32, u32, u32)) -> Result<CapturedFrame, String> {
         super::wayland::encode_rgb(image::DynamicImage::ImageRgb8(self.0), logical)
     }
 }

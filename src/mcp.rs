@@ -35,7 +35,7 @@ pub fn handle_jsonrpc_line(line: &str, desktop: &DesktopController, rt: &tokio::
                 },
                 {
                     "name": "desktop_act",
-                    "description": "Perform a desktop action: click, move_mouse, type_text, press_keys, open_app, open_url.",
+                    "description": "Perform a desktop action: click, move_mouse, drag, scroll, type_text, press_keys, window, open_app, open_url.",
                     "inputSchema": {
                         "type": "object",
                         "properties": {
@@ -68,6 +68,7 @@ pub fn handle_jsonrpc_line(line: &str, desktop: &DesktopController, rt: &tokio::
                             "type": "text",
                             "text": json!({
                                 "version": env!("CARGO_PKG_VERSION"),
+                                "way": desktop.name(),
                                 "wayland": desktop.is_wayland(),
                                 "portal_connected": desktop.is_connected(),
                                 "model": cfg.model,
@@ -116,6 +117,22 @@ pub fn handle_jsonrpc_line(line: &str, desktop: &DesktopController, rt: &tokio::
                                 .map(|arr| arr.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
                                 .unwrap_or_default();
                             rt.block_on(desktop.press_keys(&keys)).map(|_| "Pressed.".into())
+                        }
+                        "drag" => {
+                            let n = |name: &str| a[name].as_f64().unwrap_or(500.0);
+                            rt.block_on(desktop.drag(n("x1"), n("y1"), n("x2"), n("y2"))).map(|_| "Dragged.".into())
+                        }
+                        "scroll" => {
+                            let n = |name: &str| a[name].as_f64().unwrap_or(500.0);
+                            let clicks = |name: &str| a[name].as_i64().unwrap_or(0).clamp(-30, 30) as i32;
+                            rt.block_on(desktop.scroll(n("x"), n("y"), clicks("dx"), clicks("dy"))).map(|_| "Scrolled.".into())
+                        }
+                        "window" => {
+                            const WORKS: [&str; 6] = ["close", "minimize", "maximize", "halfLeft", "halfRight", "showDesktop"];
+                            match WORKS.into_iter().find(|w| Some(*w) == a["work"].as_str()) {
+                                Some(work) => rt.block_on(desktop.window_work(work)).map(|_| "Done.".into()),
+                                None => Err(format!("work: {}", WORKS.join(", "))),
+                            }
                         }
                         "open_app" => desktop.open_app(a["name"].as_str().unwrap_or("")),
                         "open_url" => desktop.open_url(a["url"].as_str().unwrap_or("")),

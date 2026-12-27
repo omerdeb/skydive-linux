@@ -258,13 +258,11 @@ pub fn open(gtk_app: &gtk::Application, demo: bool) {
         let _ = cfg.save();
     });
     let desktop = DesktopController::new(cfg.portal_restore_token.clone(), token_cfg);
-    if let Some(kwin) = desktop.kwin() {
-        kwin.set_curtain(Arc::new(move |cover| {
-            let (done, wait) = oneshot::channel();
-            let _ = cover_sender.send((cover, done));
-            wait
-        }));
-    }
+    desktop.set_curtain(Arc::new(move |cover| {
+        let (done, wait) = oneshot::channel();
+        let _ = cover_sender.send((cover, done));
+        wait
+    }));
 
     let runs = Runs::default();
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("threads");
@@ -505,6 +503,21 @@ impl App {
         // Nothing would mean everything.
         let region = if self.lets_through.get() { cairo::Region::create() } else { cairo::Region::create_rectangles(&self.places.borrow()) };
         self.window.input_shape_combine_region(Some(&region));
+        // Without a compositor all that is transparent would be black: the window has the shape of what is in it.
+        let shape = (!shell::is_composited(&self.window)).then(|| {
+            let shape = cairo::Region::create();
+            if !self.hidden.get() {
+                let glass = self.glass.borrow();
+                for rect in self.places.borrow().iter() {
+                    let radius = glass.iter().find(|(r, _)| r == rect).map_or(0, |(_, radius)| *radius);
+                    for (x, y, w, h) in shell::rounded_spans(rect.x(), rect.y(), rect.width(), rect.height(), radius) {
+                        let _ = shape.union_rectangle(&cairo::RectangleInt::new(x, y, w, h));
+                    }
+                }
+            }
+            shape
+        });
+        self.window.shape_combine_region(shape.as_ref());
         if let Some(blur) = &self.blur {
             if self.hidden.get() {
                 blur.set(&self.window, &[]);
@@ -526,8 +539,13 @@ impl App {
             let _ = done.send(());
             return;
         }
-        // The next frame, and KWin's after it.
-        glib::timeout_add_local_once(Duration::from_millis(25), move || { let _ = done.send(()); });
+        // The next frame, and the one of the compositor after it. Without one, the programs behind draw themselves again.
+        let wait = match self.desktop.name() {
+            "kwin" => 25,
+            _ if shell::is_composited(&self.window) => 45,
+            _ => 90,
+        };
+        glib::timeout_add_local_once(Duration::from_millis(wait), move || { let _ = done.send(()); });
     }
 
     /// Where the person is, before anything is shown.
@@ -539,19 +557,10 @@ impl App {
             let (_, x, y) = p.position();
             (x as f64, y as f64)
         });
-        // Wayland tells the place of the mouse only over our own windows: with KWin it is asked.
-        let place = match self.desktop.kwin() {
-            Some(kwin) => {
-                let kwin = kwin.clone();
-                let (done, wait) = std::sync::mpsc::channel();
-                self.rt.spawn(async move {
-                    let desktop = kwin.desktop().await.ok();
-                    let _ = done.send(desktop.and_then(|d| d.screen().map(|s| (s.frame.0 + 1.0, s.frame.1 + 1.0))));
-                });
-                wait.recv_timeout(Duration::from_millis(150)).ok().flatten()
-            }
-            None => pointer,
-        };
+        // Wayland tells the place of the mouse only over our own windows: the desktop is asked first.
+        let (desktop, (done, wait)) = (self.desktop.clone(), std::sync::mpsc::channel());
+        self.rt.spawn(async move { let _ = done.send(desktop.person().await); });
+        let place = wait.recv_timeout(Duration::from_millis(150)).ok().flatten().map(shell::to_gtk).or(pointer);
         if let Some(monitor) = shell::monitor_at(place) {
             shell::set_monitor(&self.window, &monitor, Place::Top);
         }
@@ -575,7 +584,7 @@ impl App {
         // It has to take the keyboard to open; from then on, a click elsewhere takes it away.
         shell::set_keyboard(&self.window, Keyboard::Exclusive);
         self.draw();
-        self.window.present();
+        shell::present(&self.window);
         self.view.grab_focus();
         run_script(&self.view, "focusBar", &json!(null));
         self.after("keyboard", 250, |app| {
@@ -660,11 +669,12 @@ impl App {
         self.cancel("keyboard");
         self.model.borrow_mut().bar = false;
         // At once: what is asked must not be typed into us.
-        shell::set_keyboard(&self.window, Keyboard::None);
+        let had_it = self.window.is_active();
+        shell::let_go(&self.window, self.is_shown());
         self.draw();
-        if let Some(kwin) = self.desktop.kwin().filter(|_| self.window.is_active()) {
-            let kwin = kwin.clone();
-            self.rt.spawn(async move { kwin.return_focus().await });
+        if had_it {
+            let desktop = self.desktop.clone();
+            self.rt.spawn(async move { desktop.return_focus().await });
         }
     }
 
@@ -745,13 +755,8 @@ impl App {
             if !is_free(app) || !hears() {
                 return;
             }
-            let kwin = app.desktop.kwin().cloned();
-            let is_open = async move {
-                match kwin {
-                    Some(kwin) => kwin.free_desktop().await.is_ok(),
-                    None => true,
-                }
-            };
+            let desktop = app.desktop.clone();
+            let is_open = async move { desktop.is_free().await };
             app.later(is_open, move |app, open| {
                 if !is_free(app) {
                 } else if open {
@@ -1936,8 +1941,20 @@ impl App {
     }
 
     fn open_sound_settings(&self) {
-        let known: [&[&str]; 4] = [&["systemsettings", "kcm_pulseaudio"], &["systemsettings5", "kcm_pulseaudio"], &["gnome-control-center", "sound"], &["pavucontrol"]];
-        if let Some(command) = known.iter().find(|c| glib::find_program_in_path(c[0]).is_some()) {
+        // Plasma and GNOME may both be installed: the one that is running, then whatever there is.
+        let known: [(&str, &[&str]); 9] = [
+            ("KDE", &["systemsettings", "kcm_pulseaudio"]),
+            ("KDE", &["systemsettings5", "kcm_pulseaudio"]),
+            ("GNOME", &["gnome-control-center", "sound"]),
+            ("CINNAMON", &["cinnamon-settings", "sound"]),
+            ("MATE", &["mate-volume-control"]),
+            ("", &["pavucontrol"]),
+            ("", &["pavucontrol-qt"]),
+            ("", &["pwvucontrol"]),
+            ("", &["gnome-control-center", "sound"]),
+        ];
+        let is_there = |c: &&(&str, &[&str])| crate::desktop::is_desktop(c.0) && glib::find_program_in_path(c.1[0]).is_some();
+        if let Some((_, command)) = known.iter().find(is_there) {
             let _ = std::process::Command::new(command[0]).args(&command[1..]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
         }
     }
@@ -1971,6 +1988,16 @@ async fn chatgpt_plan<F: std::future::Future>(work: impl FnOnce(chatgpt::Plan) -
 
 thread_local! {
     static CURRENT: RefCell<Weak<App>> = const { RefCell::new(Weak::new()) };
+}
+
+/// What `skydive-linux --talk` and `--stop` ask of the one that runs, for the desktops where the person ties the keys themselves.
+pub fn order(name: &str) {
+    if let Some(app) = CURRENT.with_borrow(Weak::upgrade) {
+        match name {
+            "talk" => app.toggle(),
+            _ => app.key(ShortcutEvent::Escape),
+        }
+    }
 }
 
 pub fn show_settings() {

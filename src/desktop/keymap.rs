@@ -77,6 +77,29 @@ impl Keymap {
         }
     }
 
+    /// The keys as X has them when nobody chose any, as the text a compositor takes.
+    pub fn usual() -> Option<String> {
+        let xkb = xkbcommon_option()?;
+        unsafe {
+            let context = (xkb.xkb_context_new)(xkb_context_flags::XKB_CONTEXT_NO_FLAGS);
+            if context.is_null() {
+                return None;
+            }
+            let map = (xkb.xkb_keymap_new_from_names)(context, std::ptr::null(), xkb_keymap_compile_flags::XKB_KEYMAP_COMPILE_NO_FLAGS);
+            let mut text = None;
+            if !map.is_null() {
+                let raw = (xkb.xkb_keymap_get_as_string)(map, xkb_keymap_format::XKB_KEYMAP_FORMAT_TEXT_V1);
+                if !raw.is_null() {
+                    text = Some(std::ffi::CStr::from_ptr(raw).to_string_lossy().into_owned());
+                    libc::free(raw.cast_mut().cast());
+                }
+                (xkb.xkb_keymap_unref)(map);
+            }
+            (xkb.xkb_context_unref)(context);
+            text
+        }
+    }
+
     /// How to write a letter in this layout; with `any_layout`, in another one when it is not in this.
     pub fn stroke(&self, letter: char, layout: u32, any_layout: bool) -> Option<Stroke> {
         let symbol = keysym(letter);
@@ -129,7 +152,7 @@ impl Keymap {
 }
 
 /// The names X gives the letters of the Turkish keyboard; the others are their own number.
-fn keysym(letter: char) -> u32 {
+pub fn keysym(letter: char) -> u32 {
     match letter {
         'ğ' => 0x2bb,
         'Ğ' => 0x2ab,

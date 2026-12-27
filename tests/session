@@ -1,0 +1,54 @@
+#!/bin/sh
+# Starts a private desktop, with nothing of the person's, and runs a command in it.
+#   tests/session xfwm4|marco|metacity|openbox|i3|muffin|kwin_x11|sway|labwc COMMAND...
+set -eu
+kind=$1; shift
+dir=$(mktemp -d)
+export XDG_RUNTIME_DIR="$dir" XDG_CACHE_HOME="$dir/cache" XDG_CONFIG_HOME="$dir/config" XDG_STATE_HOME="$dir/state" NO_AT_BRIDGE=0 GTK_MODULES=gail:atk-bridge LIBGL_ALWAYS_SOFTWARE=1 SESSION_KIND="$kind"
+chmod 700 "$dir"
+unset WAYLAND_DISPLAY DISPLAY SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE GDK_BACKEND XDG_CURRENT_DESKTOP || true
+inner=$(mktemp)
+trap 'rm -f "$inner"' EXIT
+case $kind in
+sway | labwc)
+  cat > "$inner" <<'END'
+export XDG_SESSION_TYPE=wayland WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman XDG_CURRENT_DESKTOP="$SESSION_KIND"
+mkdir -p "$XDG_CONFIG_HOME"
+echo 'for_window [app_id=".*"] floating enable
+input * xkb_layout us
+xwayland disable' > "$XDG_CONFIG_HOME/session"
+if [ "$SESSION_KIND" = sway ]; then sway -c "$XDG_CONFIG_HOME/session" > "$XDG_RUNTIME_DIR/log" 2>&1 & else labwc > "$XDG_RUNTIME_DIR/log" 2>&1 & fi
+desktop=$!
+for i in $(seq 100); do socket=$(cd "$XDG_RUNTIME_DIR" && ls -d wayland-* 2>/dev/null | grep -v lock | head -1) && [ -n "$socket" ] && break; sleep 0.1; done
+[ -n "$socket" ] || { cat "$XDG_RUNTIME_DIR/log"; exit 1; }
+export WAYLAND_DISPLAY="$socket"
+if [ "$SESSION_KIND" = sway ]; then SWAYSOCK=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*); export SWAYSOCK; fi
+END
+  ;;
+*)
+  cat > "$inner" <<'END'
+export XDG_SESSION_TYPE=x11
+Xvfb -displayfd 3 -screen 0 1280x800x24 -nolisten tcp 3> "$XDG_RUNTIME_DIR/display" > "$XDG_RUNTIME_DIR/log" 2>&1 &
+server=$!
+for i in $(seq 100); do [ -s "$XDG_RUNTIME_DIR/display" ] && break; sleep 0.1; done
+export DISPLAY=":$(cat "$XDG_RUNTIME_DIR/display")"
+setxkbmap us 2>/dev/null || true
+case $SESSION_KIND in
+i3) mkdir -p "$XDG_CONFIG_HOME/i3"; printf 'font pango:monospace 8\nworkspace_layout default\nfor_window [class=".*"] floating enable\n' > "$XDG_CONFIG_HOME/i3/config"; i3 >> "$XDG_RUNTIME_DIR/log" 2>&1 & desktop=$! ;;
+*) "$SESSION_KIND" >> "$XDG_RUNTIME_DIR/log" 2>&1 & desktop=$! ;;
+esac
+END
+  ;;
+esac
+cat >> "$inner" <<'END'
+sleep 1.5
+kill -0 "$desktop" || { cat "$XDG_RUNTIME_DIR/log"; exit 1; }
+result=0
+"$@" || result=$?
+kill "$desktop" ${server:-} 2>/dev/null || true
+exit $result
+END
+result=0
+timeout "${LIMIT:-150}" dbus-run-session -- sh "$inner" "$@" || result=$?
+rm -rf "$dir"
+exit $result

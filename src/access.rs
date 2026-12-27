@@ -84,6 +84,14 @@ pub async fn wake() {
 }
 
 impl UiTreeSnapshot {
+    /// Where nobody knows where the windows are, what a program says of its places means nothing.
+    pub fn without_places(mut self) -> Self {
+        for e in &mut self.elements {
+            (e.x, e.y, e.w, e.h) = (0, 0, 0, 0);
+        }
+        self
+    }
+
     /// For the model, in the 0..1000 of the screen it sees, when that screen is known.
     pub fn format_compact(&self, screen: Option<(i32, i32, u32, u32)>) -> String {
         if self.app.is_empty() && self.elements.is_empty() && self.others.is_empty() {
@@ -93,6 +101,7 @@ impl UiTreeSnapshot {
         for el in &self.elements {
             let (x, y) = (el.x + el.w / 2, el.y + el.h / 2);
             let place = match screen {
+                _ if el.w == 0 => "yeri görüntüde".into(),
                 Some((left, top, w, h)) if w > 0 && h > 0 => {
                     let at = |v: i32, from: i32, size: u32| (v - from) as f64 * 1000.0 / size as f64;
                     let (x, y) = (at(x, left, w), at(y, top, h));
@@ -201,9 +210,10 @@ pub fn inspect(pid: i32, title: &str, origin: Option<(i32, i32)>) -> Option<UiTr
 }
 
 /// Presses what `inspect` found, without the mouse of the person.
-pub fn press(pid: i32, title: &str, origin: (i32, i32), element: &UiElement) -> bool {
+pub fn press(pid: i32, title: &str, origin: Option<(i32, i32)>, element: &UiElement) -> bool {
     let Ok(element) = serde_json::to_string(element) else { return false };
-    run_inspector(&[pid.to_string(), title.to_owned(), origin.0.to_string(), origin.1.to_string(), element]) == Some(true)
+    let (x, y) = origin.map(|(x, y)| (x.to_string(), y.to_string())).unwrap_or_default();
+    run_inspector(&[pid.to_string(), title.to_owned(), x, y, element]) == Some(true)
 }
 
 fn run_inspector<T: serde::de::DeserializeOwned>(args: &[String]) -> Option<T> {

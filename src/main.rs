@@ -42,20 +42,20 @@ pub fn runtime() -> PathBuf {
     dir.join(".runtime")
 }
 
-fn check_portal_iface(iface: &str) -> bool {
-    std::process::Command::new("busctl")
-        .args([
-            "--user",
-            "introspect",
-            "org.freedesktop.portal.Desktop",
-            "/org/freedesktop/portal/desktop",
-            iface,
-        ])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+fn has_portal(iface: &str) -> bool {
+    let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else { return false };
+    let asked = bus.call_sync(
+        Some("org.freedesktop.portal.Desktop"),
+        "/org/freedesktop/portal/desktop",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        Some(&(iface, "version").to_variant()),
+        None,
+        gio::DBusCallFlags::NONE,
+        3000,
+        gio::Cancellable::NONE,
+    );
+    asked.is_ok()
 }
 
 fn run_doctor() -> Result<(), String> {
@@ -63,14 +63,12 @@ fn run_doctor() -> Result<(), String> {
     let model = voice::path().is_file();
     let parec = glib::find_program_in_path("parec").is_some();
     let gst = glib::find_program_in_path("gst-launch-1.0").is_some();
-    let wl_copy = glib::find_program_in_path("wl-copy").is_some();
-    let spectacle = glib::find_program_in_path("spectacle").is_some();
     let spd_say = glib::find_program_in_path("spd-say").is_some();
     let layer = runtime().join("libgtk-layer-shell.so.0").exists()
         || unsafe { libloading::Library::new("libgtk-layer-shell.so.0") }.is_ok();
-    let portal_rd = check_portal_iface("org.freedesktop.portal.RemoteDesktop");
-    let portal_sc = check_portal_iface("org.freedesktop.portal.ScreenCast");
-    let portal_gs = check_portal_iface("org.freedesktop.portal.GlobalShortcuts");
+    let portal_rd = has_portal("org.freedesktop.portal.RemoteDesktop");
+    let portal_sc = has_portal("org.freedesktop.portal.ScreenCast");
+    let portal_gs = has_portal("org.freedesktop.portal.GlobalShortcuts");
 
     let report = serde_json::json!({
         "version": env!("CARGO_PKG_VERSION"),
@@ -83,8 +81,6 @@ fn run_doctor() -> Result<(), String> {
         "parec": parec,
         "layer_shell": layer,
         "gst_launch": gst,
-        "wl_copy": wl_copy,
-        "spectacle": spectacle,
         "spd_say": spd_say,
         "portal_remote_desktop": portal_rd,
         "portal_screen_cast": portal_sc,
@@ -101,17 +97,36 @@ fn run_doctor() -> Result<(), String> {
 
 static IS_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+const APP: &str = "io.github.skydive_linux.Studio";
+
+/// Tells the one that runs. False when none does.
+fn tell_running(order: &str) -> bool {
+    let app = gio::Application::new(Some(APP), gio::ApplicationFlags::empty());
+    if app.register(gio::Cancellable::NONE).is_err() || !app.is_remote() {
+        return false;
+    }
+    app.activate_action(order, None);
+    // It is only written when somebody waits for it.
+    app.dbus_connection().is_some_and(|bus| bus.flush_sync(gio::Cancellable::NONE).is_ok())
+}
+
 fn launch_gui(demo: bool) {
+    shell::choose_backend();
     glib::set_prgname(Some("skydive-linux"));
     glib::set_application_name("Skydive Linux");
     let app = gtk::Application::new(
-        Some("io.github.skydive_linux.Studio"),
+        Some(APP),
         if demo || env::var_os("SKYDIVE_TEST_UI").is_some() {
             gio::ApplicationFlags::NON_UNIQUE
         } else {
             Default::default()
         },
     );
+    for name in ["talk", "stop"] {
+        let action = gio::SimpleAction::new(name, None);
+        action.connect_activate(move |_, _| ui::order(name));
+        app.add_action(&action);
+    }
     app.connect_activate(move |a| {
         if a.active_window().is_none() && !IS_OPEN.swap(true, std::sync::atomic::Ordering::SeqCst) {
             ui::open(a, demo);
@@ -137,6 +152,11 @@ fn run() -> Result<(), String> {
             }
             launch_gui(false);
         }
+        Some(order @ ("--talk" | "--stop")) => {
+            if !tell_running(&order[2..]) && order == "--talk" {
+                launch_gui(false);
+            }
+        }
         Some("--version") => println!("{}", env!("CARGO_PKG_VERSION")),
         Some("--doctor") => run_doctor()?,
         Some("--plan") => {
@@ -156,7 +176,7 @@ fn run() -> Result<(), String> {
         }
         Some(_) => {
             return Err(
-                "skydive-linux [--demo | --settings | --mcp | --doctor | --version | --plan METİN | --wav DOSYA…]"
+                "skydive-linux [--talk | --stop | --demo | --settings | --mcp | --doctor | --version | --plan METİN | --wav DOSYA…]"
                     .into(),
             );
         }
