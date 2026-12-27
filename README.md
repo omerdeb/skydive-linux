@@ -72,10 +72,10 @@ Download the file for your system from [the latest release](https://github.com/o
 
 | System | Command |
 | --- | --- |
-| Debian 13, Ubuntu 24.04, Mint 22 and newer | `sudo apt install ./skydive-linux_0.5.0_amd64.deb` |
-| Fedora | `sudo dnf install ./skydive-linux-0.5.0-1.x86_64.rpm` |
+| Debian 13, Ubuntu 24.04, Mint 22 and newer | `sudo apt install ./skydive-linux_0.5.1_amd64.deb` |
+| Fedora | `sudo dnf install ./skydive-linux-0.5.1-1.x86_64.rpm` |
 | Arch, Manjaro, EndeavourOS | put [`PKGBUILD`](packaging/arch/PKGBUILD) in an empty folder and run `makepkg -si` there |
-| Others, or without root | `tar xf skydive-linux-0.5.0-x86_64.tar.gz && ./skydive-linux-x86_64/install.sh` |
+| Others, or without root | `tar xf skydive-linux-0.5.1-x86_64.tar.gz && ./skydive-linux-x86_64/install.sh` |
 
 It needs a 64-bit Intel or AMD processor and glibc 2.39 or newer. `install.sh` says which libraries are missing.
 

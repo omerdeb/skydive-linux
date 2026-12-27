@@ -2,7 +2,7 @@
 #   makepkg -si
 # From a file of tools/build-tar in this folder: SKYDIVE_LOCAL=1 makepkg -si
 pkgname=skydive-linux-bin
-pkgver=0.5.0
+pkgver=0.5.1
 pkgrel=1
 pkgdesc='Tell your desktop what to do, by voice or by typing'
 arch=(x86_64)
