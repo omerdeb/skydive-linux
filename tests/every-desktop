@@ -3,7 +3,7 @@
 
     tests/every-desktop PROGRAM WAY [tiles] [places-unknown]
 
-WAY is what the program must have chosen: x11, wlr, portal or kwin. Run it inside a private session (see tests/sessions/)."""
+WAY is what the program must have chosen: x11, wlr, portal or kwin. Run it inside a private session (see tests/session)."""
 import base64
 import json
 import os
@@ -88,6 +88,10 @@ try:
     if not wait(lambda all: "ready" in all, 20):
         sys.exit("the window did not open")
     check("finds its way", status)
+    if way == "portal":
+        # The person goes to the window, and allows what is asked with the first picture.
+        subprocess.run([os.path.join(here, "gnome-person"), "desk"], check=True)
+        subprocess.Popen([os.path.join(here, "gnome-person"), "share"])
     check("sees the window", picture)
     if "places-unknown" in sys.argv:
         # The compositor does not tell where the windows are, so this one fills the screen, with the button at its lower edge.

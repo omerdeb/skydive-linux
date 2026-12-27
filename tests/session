@@ -1,6 +1,6 @@
 #!/bin/sh
 # Starts a private desktop, with nothing of the person's, and runs a command in it.
-#   tests/session xfwm4|marco|metacity|openbox|i3|muffin|kwin_x11|sway|labwc|kwin_wayland COMMAND...
+#   tests/session xfwm4|marco|metacity|openbox|i3|muffin|kwin_x11|sway|labwc|kwin_wayland|gnome COMMAND...
 set -eu
 kind=$1; shift
 dir=$(mktemp -d)
@@ -23,6 +23,31 @@ for i in $(seq 100); do socket=$(cd "$XDG_RUNTIME_DIR" && ls -d wayland-* 2>/dev
 [ -n "$socket" ] || { cat "$XDG_RUNTIME_DIR/log"; exit 1; }
 export WAYLAND_DISPLAY="$socket"
 if [ "$SESSION_KIND" = sway ]; then SWAYSOCK=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*); export SWAYSOCK; fi
+END
+  ;;
+gnome)
+  # It wants a logind and a system bus of its own, which are played, and its settings where dconf looks for them. In a container only.
+  [ -e /.dockerenv ] || [ -e /run/.containerenv ] || { echo "GNOME is only for a container: it would take over the desktop that is on" >&2; exit 1; }
+  export HOME="$dir/home" XDG_CONFIG_HOME="$dir/home/.config" DBUS_SYSTEM_BUS_ADDRESS="unix:path=$dir/system" XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=GNOME
+  mkdir -p "$HOME/.local/share/applications" "$XDG_CONFIG_HOME" /tmp/.X11-unix
+  chmod 1777 /tmp/.X11-unix
+  # The portal gives a shortcut only to installed programs.
+  for word in "$@"; do case $word in */skydive-linux) sed "s|^Exec=.*|Exec=$word|" "$(dirname "$0")/../assets/skydive-linux.desktop" > "$HOME/.local/share/applications/skydive-linux.desktop" ;; esac; done
+  dbus-daemon --session --nofork --address="$DBUS_SYSTEM_BUS_ADDRESS" > "$dir/log-bus" 2>&1 &
+  sleep 0.5
+  python3 -m dbusmock --system --template logind > "$dir/log-logind" 2>&1 &
+  sleep 1.5
+  cat > "$inner" <<'END'
+pipewire > "$XDG_RUNTIME_DIR/log-pipewire" 2>&1 &
+sleep 0.5
+wireplumber >> "$XDG_RUNTIME_DIR/log-pipewire" 2>&1 &
+gnome-shell --unsafe-mode --headless --virtual-monitor 1280x800 --wayland > "$XDG_RUNTIME_DIR/log" 2>&1 &
+desktop=$!
+for i in $(seq 60); do gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.freedesktop.DBus.Peer.Ping > /dev/null 2>&1 && break; sleep 0.5; done
+export WAYLAND_DISPLAY=wayland-0 DISPLAY=":$(ls /tmp/.X11-unix | sort | head -1 | tr -d X)" XAUTHORITY="$(ls "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.*)"
+gsettings set org.gnome.mutter center-new-windows true
+# Before GNOME 48 the shortcuts are its work.
+[ -x /usr/libexec/gsd-media-keys ] && { /usr/libexec/gsd-media-keys > "$XDG_RUNTIME_DIR/log-keys" 2>&1 & }
 END
   ;;
 kwin_wayland)
