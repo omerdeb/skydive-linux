@@ -20,6 +20,8 @@ Watch with audio: [English 40s (16:9 · 1080p60)](docs/demo.mp4) · [Türkçe 40
 
 </div>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-omerdeb-skydive-linux-ab945175/badge.svg)](https://www.tensorblock.co/mcp/servers/github-omerdeb-skydive-linux-ab945175)
+
 ![Skydive pressing a key of the calculator with its own arrow](docs/bar.png)
 
 ## Why Skydive Linux?
