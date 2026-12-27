@@ -1,4 +1,4 @@
-![Skydive Linux in a dock of glass](docs/hero.png)
+[![Skydive lands on Linux: a penguin comes down under a parachute that is the cloud of Skydive. Opens the film](docs/demo-preview.webp)](docs/demo.mp4)
 
 <div align="center">
 
@@ -8,20 +8,33 @@
 
 [![CI](https://github.com/omerdeb/skydive-linux/actions/workflows/test.yml/badge.svg)](https://github.com/omerdeb/skydive-linux/actions/workflows/test.yml)
 [![GitHub stars](https://img.shields.io/github/stars/omerdeb/skydive-linux?style=flat)](https://github.com/omerdeb/skydive-linux/stargazers)
+[![Downloads](https://img.shields.io/github/downloads/omerdeb/skydive-linux/total?label=downloads&color=16a34a)](https://github.com/omerdeb/skydive-linux/releases)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Built with Rust](https://img.shields.io/badge/Rust-native-orange.svg)](Cargo.toml)
-[![Wayland and X11](https://img.shields.io/badge/Linux-Wayland%20%26%20X11-1d99f3.svg)](#where-it-works)
+[![KDE, GNOME, Xfce, Cinnamon, MATE, Sway](https://img.shields.io/badge/Desktops-KDE%20%C2%B7%20GNOME%20%C2%B7%20Xfce%20%C2%B7%20Cinnamon%20%C2%B7%20MATE%20%C2%B7%20Sway-1d99f3.svg)](#where-it-works)
 [![Local Whisper GPU](https://img.shields.io/badge/Whisper-Vulkan%20GPU-16a34a.svg)](#build)
 
 Tell your Linux desktop what to do, by voice or by typing. Skydive sits as a lit cloud at the top of your screen, listens until you close it, and sends its own black arrow to press what you asked while keeping your mouse where it is. [Türkçe](docs/TR.md)
 
-[![Watch the 40s Skydive Linux launch film with sound](docs/demo-preview.webp)](docs/demo.mp4)
-
-Watch with audio: [English 40s (16:9 · 1080p60)](docs/demo.mp4) · [Türkçe 40s (16:9 · 1080p60)](docs/demo-tr.mp4) · [Vertical (9:16)](docs/demo-vertical.mp4)
+Watch the film with sound: [English](docs/demo.mp4) · [Türkçe](docs/demo-tr.mp4) (40 seconds)
 
 </div>
 
-![Skydive pressing a key of the calculator with its own arrow](docs/bar.png)
+![Skydive on KDE Plasma, filling in the highest price on a page of used cars with its own arrow](docs/bar.png)
+
+## Things to ask for
+
+- "Find me a clean used car under ten thousand and write to the seller."
+- "Add my passport and the charger to the packing list."
+- "Open my holiday folder and put it on the left half."
+- "Turn the music down and open the weather."
+- "Where do I change the wallpaper? Show me."
+
+On other desktops:
+
+| GNOME | Xfce | Cinnamon |
+| --- | --- | --- |
+| ![Writing into a letter on GNOME](docs/gnome.png) | ![The bar with a request on Xfce](docs/xfce.png) | ![Opening a folder on Cinnamon](docs/cinnamon.png) |
 
 ## Why Skydive Linux?
 
@@ -32,7 +45,7 @@ Watch with audio: [English 40s (16:9 · 1080p60)](docs/demo.mp4) · [Türkçe 40
 | **Window blur & UI** | Native GTK layer-shell + real KWin blur (`org_kde_kwin_blur_manager`) + floating cloud and arrow | Electron overlays or terminal windows |
 | **Speed & local commands** | Native input on every desktop (KWin, wlroots, X11, portal); apps, sites, search, media, volume, windows and sums run instantly without an LLM | Sends every action through a slow model loop |
 | **AI providers** | BYO API key (OpenRouter, OpenAI, Anthropic, Google, Ollama, custom) or existing subscription plans (ChatGPT, Claude Code, Copilot, Kimi, Grok, Mistral, Qwen, OpenCode) | Locked to one vendor or API billing only |
-| **Privacy & license** | Password fields blacked out; voice never leaves your GPU; conversation kept in memory only; Apache-2.0 | Closed-source or telemetry-heavy |
+| **Privacy & license** | Password fields blacked out; voice stays on your computer unless you choose to send it; conversation kept in memory only; Apache-2.0 | Closed-source or telemetry-heavy |
 
 ## What it does
 
@@ -49,9 +62,9 @@ Watch with audio: [English 40s (16:9 · 1080p60)](docs/demo.mp4) · [Türkçe 40
 
 | Asking first | Showing where to press |
 | --- | --- |
-| ![A blurred glass confirmation card](docs/confirmation.png) | ![A hand-drawn red mark around the button to press](docs/guide.png) |
+| ![Skydive asks before it sends a message to the seller of a car](docs/confirmation.png) | ![A hand-drawn red ring around the button to press](docs/guide.png) |
 
-![Settings — Actions](docs/settings.png)
+![The first page of Settings, with Continue with ChatGPT](docs/settings.png)
 
 ## Install
 
@@ -146,4 +159,4 @@ Pull requests are welcome — most starter tasks target pure Rust logic, packagi
 
 ## Credits
 
-The cloud, dart, app icon and black pointer in `assets/` are drawn by `tools/draw-mark`, the backdrop in the README images by `tools/draw-sky`, and the picture at the top by `tools/draw-hero`. The 40-second voiced launch films (`docs/demo.mp4`, `docs/demo-tr.mp4`) are rendered by `tools/render-launch` and mixed by `tools/build-launch-audio`. The settings layout and the KWin approach started from [Versailles](https://github.com/graseeel/Versailles). Everything else that is not ours is in [NOTICE](NOTICE). Independent project, not affiliated with OpenAI or Skydive. [Apache-2.0](LICENSE)
+The cloud, dart, app icon and black pointer in `assets/` are drawn by `tools/draw-mark`. The pictures of the desktops are of the real program in private sessions; the page of used cars was made for them, and its cars and the penguin are generated pictures. What the film is made of, and whose the wind in it is, is in [NOTICE](NOTICE). The settings layout and the KWin approach started from [Versailles](https://github.com/graseeel/Versailles). Everything else that is not ours is in [NOTICE](NOTICE). Independent project, not affiliated with OpenAI or Skydive. [Apache-2.0](LICENSE)

@@ -35,9 +35,23 @@ unchanged libgtk-layer-shell.so.0 (MIT, with headers of GTK under LGPL-3.0-or-la
 source: https://github.com/wmww/gtk-layer-shell, version 0.8.2), which can be replaced.
 Its notices are in lib/libgtk-layer-shell.copyright. Cargo.lock records Rust dependency versions.
 
-The launch films in docs/ (demo.mp4 and demo-tr.mp4, rendered by
-tools/render-launch and mixed by tools/build-launch-audio; vertical demo
-demo-vertical.mp4 rendered by tools/render-demo and tools/build-demo-audio)
+The films docs/demo.mp4 and docs/demo-tr.mp4, and the pictures made from them
+(demo-preview.webp, demo-preview-tr.webp, social.jpg), use:
+- "Wind outside atmosphere (Gravity Sound)" by Gravity Sound, CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/), cut and mixed:
+  https://commons.wikimedia.org/wiki/File:Wind_outside_atmosphere_(Gravity_Sound).wav
+- WordPress/openverse (Freesound CC0-1.0) recordings by bigmonmulgrew (mechanical
+  keys), Masgame (mouse click) and Kinoton (whoosh);
+- ElevenLabs (Eleven v4 and Eleven Music) for the voices and the music;
+- icons of KDE Breeze (LGPL-3.0-or-later), Mint-Y of Linux Mint (GPL-3.0-or-later,
+  CC-BY-SA-4.0) and elementary-xfce (GPL-2.0-or-later, GPL-3.0-or-later), and the typeface Inter
+  (OFL-1.1);
+- pictures of the penguin, the sky and the cars generated with Google Gemini.
+The programs, themes and icons seen in the other pictures of docs/ belong to their
+own projects.
+
+The films of 0.4.0 are in the history of the repository. tools/render-launch,
+tools/build-launch-audio, tools/render-demo and tools/build-demo-audio, which made them,
 load system desktop icons (KDE Breeze icons, LGPL-3.0-or-later, and Firefox
 icon, MPL-2.0) at render time without bundling them in source control. Their
 soundtrack uses:
