@@ -7,8 +7,8 @@
 **A native, local-voice desktop assistant for Linux: Plasma, GNOME, Xfce, Cinnamon, MATE, Sway and more.**
 
 [![CI](https://github.com/omerdeb/skydive-linux/actions/workflows/test.yml/badge.svg)](https://github.com/omerdeb/skydive-linux/actions/workflows/test.yml)
-[![GitHub stars](https://img.shields.io/github/stars/omerdeb/skydive-linux?style=flat)](https://github.com/omerdeb/skydive-linux/stargazers)
-[![Downloads](https://img.shields.io/github/downloads/omerdeb/skydive-linux/total?label=downloads&color=16a34a)](https://github.com/omerdeb/skydive-linux/releases)
+[![GitHub stars](https://raw.githubusercontent.com/omerdeb/omerdeb/output/skydive-linux-stars.svg)](https://github.com/omerdeb/skydive-linux/stargazers)
+[![Downloads](https://raw.githubusercontent.com/omerdeb/omerdeb/output/skydive-linux-downloads.svg)](https://github.com/omerdeb/skydive-linux/releases)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Built with Rust](https://img.shields.io/badge/Rust-native-orange.svg)](Cargo.toml)
 [![KDE, GNOME, Xfce, Cinnamon, MATE, Sway](https://img.shields.io/badge/Desktops-KDE%20%C2%B7%20GNOME%20%C2%B7%20Xfce%20%C2%B7%20Cinnamon%20%C2%B7%20MATE%20%C2%B7%20Sway-1d99f3.svg)](#where-it-works)

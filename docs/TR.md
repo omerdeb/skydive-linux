@@ -7,8 +7,8 @@
 **Linux için yerel sesli, hızlı masaüstü asistanı: Plasma, GNOME, Xfce, Cinnamon, MATE, Sway ve ötekiler.**
 
 [![CI](https://github.com/omerdeb/skydive-linux/actions/workflows/test.yml/badge.svg)](https://github.com/omerdeb/skydive-linux/actions/workflows/test.yml)
-[![GitHub stars](https://img.shields.io/github/stars/omerdeb/skydive-linux?style=flat)](https://github.com/omerdeb/skydive-linux/stargazers)
-[![İndirme](https://img.shields.io/github/downloads/omerdeb/skydive-linux/total?label=indirme&color=16a34a)](https://github.com/omerdeb/skydive-linux/releases)
+[![GitHub stars](https://raw.githubusercontent.com/omerdeb/omerdeb/output/skydive-linux-stars.svg)](https://github.com/omerdeb/skydive-linux/stargazers)
+[![İndirme](https://raw.githubusercontent.com/omerdeb/omerdeb/output/skydive-linux-downloads-tr.svg)](https://github.com/omerdeb/skydive-linux/releases)
 [![Lisans: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](../LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-native-orange.svg)](../Cargo.toml)
 [![KDE, GNOME, Xfce, Cinnamon, MATE, Sway](https://img.shields.io/badge/Masa%C3%BCst%C3%BC-KDE%20%C2%B7%20GNOME%20%C2%B7%20Xfce%20%C2%B7%20Cinnamon%20%C2%B7%20MATE%20%C2%B7%20Sway-1d99f3.svg)](#hangi-masaüstlerinde-çalışır)
