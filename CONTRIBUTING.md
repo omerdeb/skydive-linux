@@ -60,8 +60,8 @@ Skydive Linux is a native Rust binary crate (`Cargo.toml` / `src/main.rs`) paire
   - `src/access.rs`, `src/at.rs`, `src/person.rs`, `src/theme.rs`: AT-SPI accessibility clicks/text entry, human input pause detection (`/dev/input`), and freedesktop portal theme watching.
   - `src/ui.rs`, `src/shell.rs`, `src/overlay.rs`, `src/tray.rs`: GTK layer-shell positioning, KWin background blur, pointer/highlight overlay, tray icon, and WebKitGTK bridge (`ui/`).
 - **Desktop backends (`src/desktop/`):**
-  - `src/desktop/mod.rs`: `DesktopController` facade selecting KWin, Wayland portal, or X11.
-  - `src/desktop/kwin.rs`, `src/desktop/kwin.js`, `src/desktop/wayland.rs`, `src/desktop/x11.rs`, `src/desktop/hand.rs`, `src/desktop/clipboard.rs`: Compositor screenshot and input backends.
+  - `src/desktop/mod.rs`: `DesktopController` facade selecting KWin, `plain` (X11 or wlroots), or the portal (GNOME).
+  - `src/desktop/kwin.rs`, `src/desktop/kwin.js`, `src/desktop/wayland.rs`, `src/desktop/plain.rs`, `src/desktop/x11.rs`, `src/desktop/wlr.rs`, `src/desktop/hand.rs`, `src/desktop/clipboard.rs`: Compositor screenshot and input backends.
   - `src/desktop/keys.rs`, `src/desktop/keymap.rs`, `src/desktop/shortcuts.rs`: Evdev keycodes, X11 keysyms, xkbcommon layout stroke lookup, and Qt/KGlobalAccel shortcut parsing.
 - **Voice & audio (`src/voice.rs`, `src/hearing.rs`, `src/tts.rs`, `src/sound.rs`):**
   - `src/voice.rs` & `src/ffi.rs`: Local `whisper.cpp` Vulkan/CPU FFI, 80 Hz high-pass filter, silence trimming, PCM normalization, and WAV encoding/decoding.
@@ -72,7 +72,13 @@ Skydive Linux is a native Rust binary crate (`Cargo.toml` / `src/main.rs`) paire
   - Minimal stdio JSON-RPC 2.0 server (`skydive-linux --mcp`) exposing `observe_screen`, `desktop_act`, `task_status`, and `stop_task`.
 - **Tests, tools & docs:**
   - `tests/desktop.rs`: Isolated Xvfb/AT-SPI integration fixture.
-  - `tools/`: Voice setup (`setup-voice`), user install (`install-user`), `.deb` packaging (`build-deb`), and asset generators.
+  - `tests/session KIND COMMAND`: A private desktop (Xfce's, MATE's, Cinnamon's, i3, Sway, KWin, GNOME in a container…) to run a command in. `tests/every-desktop` uses the hands and eyes there, `tests/whole-program` the whole program with a played model:
+
+    ```sh
+    tests/session xfwm4 tests/every-desktop "$PWD/target/debug/skydive-linux" x11
+    tests/session xfwm4 tests/whole-program "$PWD/target/debug/skydive-linux"
+    ```
+  - `tools/`: Voice setup (`setup-voice`), user install (`install-user`), packaging (`build-deb`, `build-rpm`, `build-tar`, all of them with `build-all` in the container of `packaging/build.Dockerfile`), and asset generators.
   - `docs/`: Documentation, localized README (`docs/TR.md`), and demo media.
 
 ## Pull Request Standards

@@ -4,12 +4,12 @@
 
 # Skydive Linux
 
-**A native, local-voice desktop assistant for KDE Plasma on Wayland.**
+**A native, local-voice desktop assistant for Linux: Plasma, GNOME, Xfce, Cinnamon, MATE, Sway and more.**
 
 [![CI](https://github.com/omerdeb/skydive-linux/actions/workflows/test.yml/badge.svg)](https://github.com/omerdeb/skydive-linux/actions/workflows/test.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Built with Rust](https://img.shields.io/badge/Rust-native-orange.svg)](Cargo.toml)
-[![KDE Plasma 6 Wayland](https://img.shields.io/badge/KDE%20Plasma%206-Wayland-1d99f3.svg)](README.md)
+[![Wayland and X11](https://img.shields.io/badge/Linux-Wayland%20%26%20X11-1d99f3.svg)](#where-it-works)
 [![Local Whisper GPU](https://img.shields.io/badge/Whisper-Vulkan%20GPU-16a34a.svg)](#build)
 
 Tell your Linux desktop what to do, by voice or by typing. Skydive sits as a lit cloud at the top of your screen, listens until you close it, and sends its own black arrow to press what you asked while keeping your mouse where it is. [Türkçe](docs/TR.md)
@@ -29,7 +29,7 @@ Watch with audio: [English 40s (16:9 · 1080p60)](docs/demo.mp4) · [Türkçe 40
 | **Voice recognition** | Local Whisper `large-v3-turbo` on Vulkan GPU; speaker-aware ducking (ignores headsets and dummy sinks) | Cloud-only speech APIs or text-only |
 | **Mouse handling** | AT-SPI accessibility clicks first; borrows the cursor briefly only when needed; pauses the instant you click or type | Hijacks and moves your physical cursor |
 | **Window blur & UI** | Native GTK layer-shell + real KWin blur (`org_kde_kwin_blur_manager`) + floating cloud and arrow | Electron overlays or terminal windows |
-| **Speed & local commands** | Fast KWin `FakeInput` actions; apps, sites, search, media, volume, windows and sums run instantly without an LLM | Sends every action through a slow model loop |
+| **Speed & local commands** | Native input on every desktop (KWin, wlroots, X11, portal); apps, sites, search, media, volume, windows and sums run instantly without an LLM | Sends every action through a slow model loop |
 | **AI providers** | BYO API key (OpenRouter, OpenAI, Anthropic, Google, Ollama, custom) or existing subscription plans (ChatGPT, Claude Code, Copilot, Kimi, Grok, Mistral, Qwen, OpenCode) | Locked to one vendor or API billing only |
 | **Privacy & license** | Password fields blacked out; voice never leaves your GPU; conversation kept in memory only; Apache-2.0 | Closed-source or telemetry-heavy |
 
@@ -39,7 +39,7 @@ Watch with audio: [English 40s (16:9 · 1080p60)](docs/demo.mp4) · [Türkçe 40
 - **Simple things at once.** Opening an app or a site, searching, media keys, volume, windows and sums need no model and no key.
 - **The rest with the model you choose.** OpenRouter, OpenAI, Anthropic, Google, Ollama, any compatible address, or your existing subscription plan. It gets the screen and the names and places of the buttons on it.
 - **Your voice stays here.** Whisper `large-v3-turbo` runs on the GPU through Vulkan. It is loaded when you speak and let go after five idle minutes (or kept warm if you prefer). Media playback on speakers lowers while you speak and comes back afterwards; headset and dummy streams are ignored during follow-up listening.
-- **Your mouse stays yours.** Buttons and empty fields are pressed through accessibility (AT-SPI) without touching your cursor. Where only the mouse works, it borrows the pointer briefly with fast KWin actions and puts it back.
+- **Your mouse stays yours.** Buttons and empty fields are pressed through accessibility (AT-SPI) without touching your cursor. Where only the mouse works, it borrows the pointer briefly and puts it back. (On GNOME it cannot be put back: GNOME does not say where it was.)
 - **You are in charge.** Pick individually what it asks about before acting (sending, paying, deleting, trash, closing, copying, terminal/system, passwords). A click or a key of yours pauses it until you let go; pressing `Esc` twice, or the shortcut, stops it.
 - **Three ways of working, pace and rules.** Do it, show me where to press (with a red hand-drawn mark), or preview only. Choose pace (deliberate, balanced, fast), typing or paste-only, step limit, and persistent instructions in Settings.
 - **Real blurred glass.** On KDE Plasma, KWin blurs the background behind the status pill, bar and confirmation card.
@@ -53,11 +53,16 @@ Watch with audio: [English 40s (16:9 · 1080p60)](docs/demo.mp4) · [Türkçe 40
 
 ## Install
 
-On Debian 13 or newer, download the `.deb` from [the latest release](https://github.com/omerdeb/skydive-linux/releases/latest) and run this in the folder you saved it to:
+Download the file for your system from [the latest release](https://github.com/omerdeb/skydive-linux/releases/latest) and run this in the folder you saved it to:
 
-```sh
-sudo apt install ./skydive-linux_0.4.0_amd64.deb
-```
+| System | Command |
+| --- | --- |
+| Debian 13, Ubuntu 24.04, Mint 22 and newer | `sudo apt install ./skydive-linux_0.5.0_amd64.deb` |
+| Fedora | `sudo dnf install ./skydive-linux-0.5.0-1.x86_64.rpm` |
+| Arch, Manjaro, EndeavourOS | put [`PKGBUILD`](packaging/arch/PKGBUILD) in an empty folder and run `makepkg -si` there |
+| Others, or without root | `tar xf skydive-linux-0.5.0-x86_64.tar.gz && ./skydive-linux-x86_64/install.sh` |
+
+It needs a 64-bit Intel or AMD processor and glibc 2.39 or newer. `install.sh` says which libraries are missing.
 
 Start **Skydive Linux** from the menu. The first time it opens Settings, where you either choose **Continue with ChatGPT** and use the plan you already pay for, without a key, or paste the key of another provider. Both are kept in the keyring of the system.
 
@@ -88,7 +93,7 @@ git clone https://github.com/omerdeb/skydive-linux && cd skydive-linux
 ./tools/setup-voice    # whisper.cpp and the speech model, about 550 MB
 cargo test --release
 cargo build --release
-./tools/install-user   # or ./tools/build-deb
+./tools/install-user   # or ./tools/build-deb, build-rpm, build-tar
 ```
 
 ## How it works
@@ -96,13 +101,13 @@ cargo build --release
 | | |
 | --- | --- |
 | `src/ui.rs` | The state of the cloud, the status pill, the bar, the answer and Settings. The pages in `ui/` only draw it. |
-| `src/shell.rs` | Layer-shell placement and KWin background blur (`org_kde_kwin_blur_manager`). |
+| `src/shell.rs` | Windows over all others, with layer-shell or X11, and KWin background blur (`org_kde_kwin_blur_manager`). |
 | `src/overlay.rs` | Its arrow, on the way from the cloud and back, and the red mark around what you are shown or asked about. |
 | `src/agent.rs` | The loop: look, act, look again. Also per-category approvals, pace and persistent instructions. |
 | `src/fast.rs` | What is certain enough to do without a model. |
 | `src/chatgpt.rs` | Sign in with ChatGPT, and the requests that go to the plan. |
 | `src/outside.rs` | Runs the program of a plan, and gives it the tools over MCP. |
-| `src/desktop/` | The hands and the eyes: KWin on Plasma, the desktop portals or X11 elsewhere. |
+| `src/desktop/` | The hands and the eyes: KWin on Plasma, the wlroots protocols on Sway and its kind, the portals on GNOME, X11 itself elsewhere. |
 | `src/access.rs` | Pressing buttons and filling empty fields through AT-SPI, without moving your mouse. |
 | `src/voice.rs` | The microphone and Whisper. |
 | `src/hearing.rs` | Wake-word detection and spoken commands ("stop", "cancel", "confirm"). |
@@ -115,9 +120,19 @@ On Plasma, Skydive needs no permission window: KWin grants the input and screens
 
 What you ask and a picture of the screen go to your provider, only when you ask for something the computer cannot do by itself. Password fields that a program marks as such are blacked out, and Skydive does not type in them. The conversation is kept in memory only. See [SECURITY.md](SECURITY.md).
 
-## State
+## Where it works
 
-Tested on Debian 13 with KDE Plasma 6.3 on Wayland. The portal and X11 paths for other desktops are there but have seen much less use.
+| Desktop | Seeing, clicking, typing | Shortcut |
+| --- | --- | --- |
+| KDE Plasma, Wayland | without asking | by itself |
+| GNOME 46 and newer, Wayland | GNOME asks you to share the screen: turn on **Allow Remote Interaction** too | GNOME 48 and newer asks once; before that it is added to your keyboard settings |
+| Sway | without asking | by itself, while it runs |
+| labwc | without asking; it does not know where the windows are | add `skydive-linux --talk` to the keys in your settings |
+| Xfce, Cinnamon, MATE, Openbox, i3 and others on X11 | without asking | by itself |
+
+Every row was tried from the shortcut (or `--talk`) to the last letter written, in private sessions on virtual screens ([`tests/session`](tests/session)): Plasma 6.3, GNOME 46 and 51, and Sway, labwc, xfwm4, Muffin, Marco, Metacity, Openbox and i3 of Debian 13. Plasma is the one used daily. Written but not tried: Hyprland. Not tried: COSMIC, Budgie, LXQt. The packages were installed on fresh Debian 13, Ubuntu 24.04, Fedora 45 and Arch.
+
+The blur behind the glass is KWin's; elsewhere the panels are simply darker. While your desktop asks for a password or is locked, Skydive does nothing. If something does not work, `skydive-linux --doctor` says what it found.
 
 ## Credits
 

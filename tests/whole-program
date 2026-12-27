@@ -3,6 +3,7 @@
 model is played here, and the keyboard is back in the window it was in.
 
     tests/whole-program PROGRAM"""
+import base64
 import http.server
 import json
 import os
@@ -19,6 +20,7 @@ open(log, "w").close()
 sway = os.environ["SESSION_KIND"] in ("sway", "labwc")
 gnome = os.environ["SESSION_KIND"] == "gnome"
 person = os.path.join(here, "gnome-person")
+kwin = os.environ["SESSION_KIND"] == "kwin_wayland"
 shots = os.environ.get("SHOTS")
 asked, failed = [], []
 
@@ -65,15 +67,28 @@ def check(name, good):
         failed.append(name)
 
 
+def other(name, **arguments):
+    """KWin takes keys from no test program; there a second Skydive, that is told what to press, is the person."""
+    asks = [{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}]
+    env = {**os.environ, "XDG_CONFIG_HOME": tempfile.mkdtemp()}
+    done = subprocess.run([program, "--mcp"], input="".join(json.dumps(a) + "\n" for a in asks), capture_output=True, text=True, env=env, timeout=20)
+    return json.loads(done.stdout.splitlines()[0])["result"]["content"]
+
+
 def shot(name):
-    if shots:
+    if shots and kwin:
+        with open(os.path.join(shots, name + ".jpg"), "wb") as f:
+            f.write(base64.b64decode(other("observe_screen")[1]["data"]))
+    elif shots:
         file = os.path.join(shots, name + ".png")
         subprocess.run(["grim", file] if sway else [person, "shot", file] if gnome else ["import", "-window", "root", file], check=False)
 
 
 def keys(*what):
     """As the person presses them. A compositor without a keyboard has nobody to press them, and is asked for what they start."""
-    if gnome:
+    if kwin:
+        other("desktop_act", action=what[0], args=what[1])
+    elif gnome:
         subprocess.run([person, "key", *what], check=True)
     elif sway:
         subprocess.run(["wtype", *what], check=True)
@@ -82,7 +97,7 @@ def keys(*what):
 
 
 def call():
-    if sway:
+    if sway or kwin:
         subprocess.run([program, "--talk"], check=True)
     else:
         keys(*(["29+56+57"] if gnome else ["key", "ctrl+alt+space"]))
@@ -112,11 +127,14 @@ try:
     time.sleep(1.5)
     shot("1-bar")
     # "goster" with the keys of a US keyboard.
-    keys(*"34 24 31 20 18 19".split()) if gnome else keys("pencereyi goster ve yaz") if sway else keys("type", "--delay", "30", "pencereyi goster ve yaz")
+    if kwin:
+        keys("type_text", {"text": "pencereyi goster ve yaz"})
+    else:
+        keys(*"34 24 31 20 18 19".split()) if gnome else keys("pencereyi goster ve yaz") if sway else keys("type", "--delay", "30", "pencereyi goster ve yaz")
     time.sleep(0.5)
     shot("2-written")
     check("what is written goes to the bar", not any("goster" in l for l in lines()))
-    keys("28") if gnome else keys("-k", "Return") if sway else keys("key", "Return")
+    keys("press_keys", {"keys": ["enter"]}) if kwin else keys("28") if gnome else keys("-k", "Return") if sway else keys("key", "Return")
     if gnome:
         subprocess.run([person, "share"], check=True)
         shot("2-shared")
