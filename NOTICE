@@ -50,9 +50,8 @@ The films docs/demo.mp4 and docs/demo-tr.mp4, and the pictures made from them
 The programs, themes and icons seen in the other pictures of docs/ belong to their
 own projects.
 
-The earlier vertical film docs/demo-vertical.mp4 is rendered by tools/render-demo and
-tools/build-demo-audio; tools/render-launch and tools/build-launch-audio rendered the
-launch films of 0.4.0. They
+The films of 0.4.0 are in the history of the repository. tools/render-launch,
+tools/build-launch-audio, tools/render-demo and tools/build-demo-audio, which made them,
 load system desktop icons (KDE Breeze icons, LGPL-3.0-or-later, and Firefox
 icon, MPL-2.0) at render time without bundling them in source control. Their
 soundtrack uses:
