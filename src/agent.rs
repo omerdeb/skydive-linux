@@ -439,7 +439,7 @@ pub fn is_risky(call: &ToolCall, cfg: &Config, seen: &dyn Fn(f64, f64) -> Option
     }
     if call.name == "batch_actions" {
         let asked: Vec<_> = parts(call).iter().filter_map(|sub| is_risky(sub, cfg, seen)).collect();
-        if let Some(most) = asked.iter().find(|a| a.1 == ByVoice::No).or(asked.iter().find(|a| a.1 == ByVoice::WithName)).or(asked.first()) {
+        if let Some(most) = asked.iter().find(|a| a.1 == ByVoice::No).or(asked.iter().find(|a| a.1 == ByVoice::WithName)).or(asked.iter().find(|a| a.1 == ByVoice::ToSend)).or(asked.first()) {
             return Some(most.clone());
         }
     }
@@ -1166,7 +1166,7 @@ mod tests {
     fn what_cannot_be_undone_takes_a_click() {
         let click = |d: &str| json!({"x": 1, "y": 1, "description": d});
         assert_eq!(reason("click", click("Dosyayı sil"), SafetyMode::AskRisky, None), Some(ByVoice::No));
-        assert_eq!(reason("click", click("Gönder"), SafetyMode::AskRisky, None), Some(ByVoice::WithName));
+        assert_eq!(reason("click", click("Gönder"), SafetyMode::AskRisky, None), Some(ByVoice::ToSend));
         assert_eq!(reason("click", click("Gönder"), SafetyMode::AskRisky, Some("Hesabı sil")), Some(ByVoice::No));
         let batch = json!({"actions": [{"tool": "click", "args": click("Gönder")}, {"tool": "run_command", "args": {"command": "ls"}}]});
         assert_eq!(reason("batch_actions", batch, SafetyMode::AskRisky, None), Some(ByVoice::No));

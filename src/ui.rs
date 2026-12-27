@@ -1005,7 +1005,11 @@ impl App {
                 if !running {
                     return;
                 }
-                match (waiting, hearing::said(&rest)) {
+                let said = match hearing::said(&rest) {
+                    None if waiting == Waiting::Approval && by_voice == ByVoice::ToSend && hearing::says_send(&rest) => Some(Said::Yes),
+                    said => said,
+                };
+                match (waiting, said) {
                     (Waiting::Approval, Some(Said::Yes)) => {
                         // A film can say yes too.
                         let is_theirs = after_name.is_some() || (by_voice == ByVoice::Yes && !sound::is_playing());
@@ -1213,6 +1217,7 @@ impl App {
                     _ if !self.model.borrow().open || self.model.borrow().muted || !hears() => String::new(),
                     ByVoice::Yes => self.say(" “Onayla” veya “iptal” diyebilirsiniz.", " You can say “confirm” or “cancel”."),
                     ByVoice::WithName => self.say(" “Skydive, onayla” veya “iptal” diyebilirsiniz.", " You can say “Skydive, confirm” or “cancel”."),
+                    ByVoice::ToSend => self.say(" “Skydive, gönder” veya “iptal” diyebilirsiniz.", " You can say “Skydive, send it” or “cancel”."),
                     ByVoice::No => self.say(" Onay için tıklayın.", " Click to confirm."),
                 };
                 let end = if hint.is_empty() || reason.ends_with('.') { "" } else { "." };
