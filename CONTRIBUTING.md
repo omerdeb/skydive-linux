@@ -72,7 +72,7 @@ Skydive Linux is a native Rust binary crate (`Cargo.toml` / `src/main.rs`) paire
   - Minimal stdio JSON-RPC 2.0 server (`skydive-linux --mcp`) exposing `observe_screen`, `desktop_act`, `task_status`, and `stop_task`.
 - **Tests, tools & docs:**
   - `tests/desktop.rs`: Isolated Xvfb/AT-SPI integration fixture.
-  - `tests/session KIND COMMAND`: A private desktop (Xfce's, MATE's, Cinnamon's, i3, Sway, KWin, GNOME in a container…) to run a command in. `tests/every-desktop` uses the hands and eyes there, `tests/whole-program` the whole program with a played model:
+  - `tests/session KIND COMMAND`: A private desktop (Xfce's, MATE's, Cinnamon's, i3, Sway, KWin, GNOME in a container…) to run a command in. `tests/every-desktop` uses the hands and eyes there, `tests/states` what the cloud and the arrow show, `tests/whole-program` the whole program with a played model:
 
     ```sh
     tests/session xfwm4 tests/every-desktop "$PWD/target/debug/skydive-linux" x11
