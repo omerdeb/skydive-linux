@@ -33,7 +33,8 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     # KWin gives pictures only with a graphics card, so it gets the pretended one of the kernel (vgem), loaded from in here.
-    container: { image: "debian:trixie", options: "${{ matrix.kind == 'kwin_wayland' && '--privileged --pid=host' || '--init' }}" }
+    # The libdrm of trixie does not know that one on the kernels of GitHub (faux bus), hence testing.
+    container: { image: "debian:${{ matrix.kind == 'kwin_wayland' && 'testing' || 'trixie' }}", options: "${{ matrix.kind == 'kwin_wayland' && '--privileged --pid=host' || '--init' }}" }
     strategy:
       fail-fast: false
       matrix:
