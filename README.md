@@ -7,6 +7,7 @@
 **A native, local-voice desktop assistant for Linux: Plasma, GNOME, Xfce, Cinnamon, MATE, Sway and more.**
 
 [![CI](https://github.com/omerdeb/skydive-linux/actions/workflows/test.yml/badge.svg)](https://github.com/omerdeb/skydive-linux/actions/workflows/test.yml)
+[![GitHub stars](https://img.shields.io/github/stars/omerdeb/skydive-linux?style=flat)](https://github.com/omerdeb/skydive-linux/stargazers)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Built with Rust](https://img.shields.io/badge/Rust-native-orange.svg)](Cargo.toml)
 [![Wayland and X11](https://img.shields.io/badge/Linux-Wayland%20%26%20X11-1d99f3.svg)](#where-it-works)
@@ -133,6 +134,14 @@ What you ask and a picture of the screen go to your provider, only when you ask 
 Every row was tried from the shortcut (or `--talk`) to the last letter written, in private sessions on virtual screens ([`tests/session`](tests/session)): Plasma 6.3, GNOME 46 and 51, and Sway, labwc, xfwm4, Muffin, Marco, Metacity, Openbox and i3 of Debian 13. Plasma is the one used daily. Written but not tried: Hyprland. Not tried: COSMIC, Budgie, LXQt. The packages were installed on fresh Debian 13, Ubuntu 24.04, Fedora 45 and Arch.
 
 The blur behind the glass is KWin's; elsewhere the panels are simply darker. While your desktop asks for a password or is locked, Skydive does nothing. If something does not work, `skydive-linux --doctor` says what it found.
+
+## Contributing
+
+Pull requests are welcome — most starter tasks target pure Rust logic, packaging, or docs and run **100% headless** (`cargo test --locked`, no KDE Plasma or GPU needed):
+
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) first (please star the repository before claiming an issue or opening a PR).
+- Start with the onboarding guide in [Discussion #1](https://github.com/omerdeb/skydive-linux/discussions/1).
+- Pick an open [`good first issue`](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
 
 ## Credits
 
