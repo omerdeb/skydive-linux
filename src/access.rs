@@ -260,7 +260,7 @@ fn is_shell(app: &str) -> bool {
 fn run_inspector<T: serde::de::DeserializeOwned>(args: &[String]) -> Option<T> {
     let exe = std::env::current_exe().ok()?;
     let output = Command::new("timeout")
-        .args(["3s"])
+        .args(["4s"])
         .arg(exe)
         .arg("--inspect-ui")
         .args(args)
@@ -359,21 +359,22 @@ unsafe fn inspect_tree(wanted: Option<(i32, String)>, origin: Option<(i32, i32)>
     let mut fallback_is_shell = false;
 
     for i in 0..app_count {
-        if start.elapsed() > Duration::from_millis(800) {
+        if start.elapsed() > Duration::from_millis(1500) {
             break;
         }
         let app_node = atspi_accessible_get_child_at_index(root, i, null_mut());
         if app_node.is_null() {
             continue;
         }
-        let app_name = read_c_string(atspi_accessible_get_name(app_node, null_mut()));
-        if norm(&app_name) == "skydive linux" || app_name.is_empty() {
-            continue;
-        }
+        // The bus knows whose it is. Every question to a program that hangs costs a quarter of a second, so others are not asked.
         if let Some((pid, _)) = &wanted {
             if atspi_accessible_get_process_id(app_node, null_mut()) as i32 != *pid {
                 continue;
             }
+        }
+        let app_name = read_c_string(atspi_accessible_get_name(app_node, null_mut()));
+        if norm(&app_name) == "skydive linux" || app_name.is_empty() {
+            continue;
         }
         let win_count = atspi_accessible_get_child_count(app_node, null_mut())
             .max(0)
@@ -421,6 +422,7 @@ unsafe fn inspect_tree(wanted: Option<(i32, String)>, origin: Option<(i32, i32)>
 
     let mut elements = Vec::new();
     let mut pressed = false;
+    let start = Instant::now();
     let mut stack = vec![start_node];
     let mut seen = 0usize;
     while let Some(node) = stack.pop() {

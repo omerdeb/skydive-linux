@@ -2,6 +2,7 @@
 //! Nothing here asks the person for permission each time: the desktop file of the program does, once and for all.
 use super::{hand::Hand, keys, wayland::CapturedFrame};
 use crate::access::{self, UiTreeSnapshot};
+use futures::FutureExt;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -26,6 +27,8 @@ const PATH: &str = "/io/github/skydive_linux/KWin";
 /// D-Bus gives up an answer after 25 s, and KWin then never calls back.
 const IDLE: Duration = Duration::from_secs(15);
 const PATIENCE: Duration = Duration::from_secs(3);
+/// A script that was begun asks for work at once.
+const BEGINS: Duration = Duration::from_millis(400);
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
 pub struct Frame(pub f64, pub f64, pub f64, pub f64);
@@ -164,6 +167,7 @@ struct Bridge {
     work: tokio::sync::Mutex<mpsc::UnboundedReceiver<Work>>,
     waiting: Waiting,
     newer: Notify,
+    heard: Arc<Notify>,
     kwin: u32,
 }
 
@@ -174,6 +178,7 @@ impl Bridge {
         if process_of(bus, &sender).await != Some(self.kwin) {
             return Err(zbus::fdo::Error::AccessDenied("Only KWin gives answers here".into()));
         }
+        self.heard.notify_one();
         if let Ok(answer) = serde_json::from_str::<Value>(&result) {
             let waiting = answer["id"].as_u64().and_then(|id| self.waiting.lock().unwrap().remove(&id));
             if let Some(waiting) = waiting {
@@ -209,6 +214,8 @@ struct Link {
     work: mpsc::UnboundedSender<Work>,
     waiting: Waiting,
     script: PathBuf,
+    /// The script has asked for work.
+    heard: Arc<Notify>,
 }
 
 /// What the model was last shown: its coordinates are inside that screen.
@@ -344,7 +351,8 @@ impl Kwin {
         let kwin = process_of(&bus, KWIN).await.ok_or("KWin çalışmıyor.")?;
         let (work, receiver) = mpsc::unbounded_channel();
         let waiting = Waiting::default();
-        let bridge = Bridge { work: tokio::sync::Mutex::new(receiver), waiting: waiting.clone(), newer: Notify::new(), kwin };
+        let heard = Arc::new(Notify::new());
+        let bridge = Bridge { work: tokio::sync::Mutex::new(receiver), waiting: waiting.clone(), newer: Notify::new(), heard: heard.clone(), kwin };
         bus.object_server().at(PATH, bridge).await.map_err(say)?;
         let name = bus.unique_name().map(|n| n.to_string()).unwrap_or_default();
         let folder = folder()?;
@@ -358,7 +366,7 @@ impl Kwin {
         }
         let script = folder.join(format!("kwin-{}.js", std::process::id()));
         std::fs::write(&script, include_str!("kwin.js").replace("@NAME@", &name)).map_err(|e| e.to_string())?;
-        let link = Link { bus, work, waiting, script };
+        let link = Link { bus, work, waiting, script, heard };
         link.load().await?;
         Ok(link)
     }
@@ -674,7 +682,15 @@ impl Link {
                 continue;
             }
             let path = format!("/Scripting/Script{number}");
-            self.bus.call_method(Some(KWIN), path.as_str(), Some("org.kde.kwin.Script"), "run", &()).await.map_err(|e| e.to_string())?;
+            // What the last one had still said does not count.
+            let _ = self.heard.notified().now_or_never();
+            let _ = self.bus.call_method(Some(KWIN), path.as_str(), Some("org.kde.kwin.Script"), "run", &()).await;
+            // KWin numbers a script by how many there are, so once another program has taken one out, the number may be that of a
+            // script of somebody else, and ours has not begun. `start` begins all that wait, and leaves alone those that run.
+            if tokio::time::timeout(BEGINS, self.heard.notified()).await.is_err() {
+                self.bus.call_method(Some(KWIN), "/Scripting", Some("org.kde.kwin.Scripting"), "start", &()).await.map_err(|e| e.to_string())?;
+                let _ = tokio::time::timeout(PATIENCE, self.heard.notified()).await;
+            }
             return Ok(());
         }
         Err("KWin pencere betiğini kabul etmedi.".into())

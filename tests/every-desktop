@@ -18,6 +18,35 @@ log = tempfile.mktemp()
 open(log, "w").close()
 config = tempfile.mkdtemp()
 env = {**os.environ, "XDG_CONFIG_HOME": config}
+
+
+def crowd_kwin():
+    """KWin numbers a script by how many there are. With the first of three gone, the next one gets the number the third still has."""
+    scripting = ["gdbus", "call", "--session", "--dest", "org.kde.KWin", "--object-path", "/Scripting", "--method", "org.kde.kwin.Scripting."]
+    empty = os.path.join(config, "empty.js")
+    with open(empty, "w") as script:
+        script.write("const nothing = 0;")
+
+    def ask(method, *what):
+        return subprocess.run([*scripting[:-1], scripting[-1] + method, *what], capture_output=True, text=True, check=True).stdout
+
+    for name in "abc":
+        ask("loadScript", empty, f"crowd-{name}")
+    ask("start")
+    ask("unloadScript", "crowd-a")
+    time.sleep(0.5)
+    number = ask("loadScript", empty, "crowd-d")
+    ask("unloadScript", "crowd-d")
+    time.sleep(0.5)
+    return number.strip()
+
+
+# As on the computer of a person: other programs have scripts in KWin, and some programs hang.
+if way == "kwin":
+    print("note  the next script is number", crowd_kwin())
+hanging = [subprocess.Popen([sys.executable, os.path.join(here, "hangs.py")], stdout=-1, text=True) for _ in range(5)]
+for one in hanging:
+    one.stdout.readline()
 server = subprocess.Popen([program, "--mcp"], stdin=-1, stdout=-1, text=True, env=env)
 failed = []
 
@@ -93,6 +122,27 @@ try:
         subprocess.run([os.path.join(here, "gnome-person"), "desk"], check=True)
         subprocess.Popen([os.path.join(here, "gnome-person"), "share"])
     check("sees the window", picture)
+    if "places-unknown" not in sys.argv:
+
+        def always():
+            """Each time, and by a program begun anew each time: what fails now and then fails here."""
+            for turn in range(8):
+                asks = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "observe_screen", "arguments": {}}}
+                with subprocess.Popen([program, "--mcp"], stdin=-1, stdout=-1, stderr=subprocess.DEVNULL, text=True, env=env) as again:
+                    began = time.time()
+                    again.stdin.write(json.dumps(asks) + "\n")
+                    again.stdin.flush()
+                    answer = json.loads(again.stdout.readline())
+                    took = time.time() - began
+                    again.stdin.close()
+                if "error" in answer or '"Deneme"' not in answer["result"]["content"][0]["text"]:
+                    return f"time {turn + 1}: {json.dumps(answer, ensure_ascii=False)[:300]}"
+                if took > 6:
+                    return f"time {turn + 1} took {took:.1f} s"
+            return True
+
+        if way != "portal":
+            check("sees the buttons every time, though other programs hang", always)
     if "places-unknown" in sys.argv:
         # The compositor does not tell where the windows are, so this one fills the screen, with the button at its lower edge.
         act("window", work="maximize")
@@ -153,5 +203,7 @@ try:
 finally:
     fixture.kill()
     server.kill()
+    for one in hanging:
+        one.kill()
 print(f"{way}: " + ("all good" if not failed else f"{len(failed)} failed"))
 sys.exit(bool(failed))
