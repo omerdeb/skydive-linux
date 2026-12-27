@@ -2,6 +2,7 @@
 //! Nothing here asks the person for permission each time: the desktop file of the program does, once and for all.
 use super::{hand::Hand, keys, wayland::CapturedFrame};
 use crate::access::{self, UiTreeSnapshot};
+use futures::FutureExt;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -26,6 +27,8 @@ const PATH: &str = "/io/github/skydive_linux/KWin";
 /// D-Bus gives up an answer after 25 s, and KWin then never calls back.
 const IDLE: Duration = Duration::from_secs(15);
 const PATIENCE: Duration = Duration::from_secs(3);
+/// A script that was begun asks for work at once.
+const BEGINS: Duration = Duration::from_millis(400);
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
 pub struct Frame(pub f64, pub f64, pub f64, pub f64);
@@ -164,6 +167,7 @@ struct Bridge {
     work: tokio::sync::Mutex<mpsc::UnboundedReceiver<Work>>,
     waiting: Waiting,
     newer: Notify,
+    heard: Arc<Notify>,
     kwin: u32,
 }
 
@@ -174,6 +178,7 @@ impl Bridge {
         if process_of(bus, &sender).await != Some(self.kwin) {
             return Err(zbus::fdo::Error::AccessDenied("Only KWin gives answers here".into()));
         }
+        self.heard.notify_one();
         if let Ok(answer) = serde_json::from_str::<Value>(&result) {
             let waiting = answer["id"].as_u64().and_then(|id| self.waiting.lock().unwrap().remove(&id));
             if let Some(waiting) = waiting {
@@ -209,6 +214,8 @@ struct Link {
     work: mpsc::UnboundedSender<Work>,
     waiting: Waiting,
     script: PathBuf,
+    /// The script has asked for work.
+    heard: Arc<Notify>,
 }
 
 /// What the model was last shown: its coordinates are inside that screen.
@@ -299,8 +306,24 @@ struct Inner {
 }
 
 impl Drop for Link {
+    /// KWin keeps a script until it is told. The file stays when that failed: the next Skydive then knows what to take out.
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.script);
+        let script = self.script.clone();
+        // Of its own, for what ran the rest may be gone by now.
+        let (done, is_done) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let told = tokio::runtime::Builder::new_current_thread().enable_all().build().map(|rt| {
+                rt.block_on(async {
+                    let bus = Connection::session().await?;
+                    scripting(&bus, "unloadScript", &plugin(std::process::id())).await
+                })
+            });
+            if matches!(told, Ok(Ok(_))) {
+                let _ = std::fs::remove_file(script);
+            }
+            let _ = done.send(());
+        });
+        let _ = is_done.recv_timeout(Duration::from_secs(1));
     }
 }
 
@@ -344,7 +367,8 @@ impl Kwin {
         let kwin = process_of(&bus, KWIN).await.ok_or("KWin çalışmıyor.")?;
         let (work, receiver) = mpsc::unbounded_channel();
         let waiting = Waiting::default();
-        let bridge = Bridge { work: tokio::sync::Mutex::new(receiver), waiting: waiting.clone(), newer: Notify::new(), kwin };
+        let heard = Arc::new(Notify::new());
+        let bridge = Bridge { work: tokio::sync::Mutex::new(receiver), waiting: waiting.clone(), newer: Notify::new(), heard: heard.clone(), kwin };
         bus.object_server().at(PATH, bridge).await.map_err(say)?;
         let name = bus.unique_name().map(|n| n.to_string()).unwrap_or_default();
         let folder = folder()?;
@@ -358,7 +382,7 @@ impl Kwin {
         }
         let script = folder.join(format!("kwin-{}.js", std::process::id()));
         std::fs::write(&script, include_str!("kwin.js").replace("@NAME@", &name)).map_err(|e| e.to_string())?;
-        let link = Link { bus, work, waiting, script };
+        let link = Link { bus, work, waiting, script, heard };
         link.load().await?;
         Ok(link)
     }
@@ -487,11 +511,12 @@ impl Kwin {
             let mut bytes = Vec::with_capacity(stride * height);
             reader.read_to_end(&mut bytes).map(|_| bytes)
         });
-        let bytes = tokio::time::timeout(Duration::from_secs(4), read)
+        let mut bytes = tokio::time::timeout(Duration::from_secs(4), read)
             .await
             .map_err(|_| "Ekran görüntüsü tamamlanmadı.")?
             .map_err(|e| e.to_string())?
             .map_err(|e| e.to_string())?;
+        fill_end(&mut bytes, stride * height);
         Picture::new(&bytes, width, height, stride, format)
     }
 
@@ -674,10 +699,26 @@ impl Link {
                 continue;
             }
             let path = format!("/Scripting/Script{number}");
-            self.bus.call_method(Some(KWIN), path.as_str(), Some("org.kde.kwin.Script"), "run", &()).await.map_err(|e| e.to_string())?;
+            // What the last one had still said does not count.
+            let _ = self.heard.notified().now_or_never();
+            let _ = self.bus.call_method(Some(KWIN), path.as_str(), Some("org.kde.kwin.Script"), "run", &()).await;
+            // KWin numbers a script by how many there are, so once another program has taken one out, the number may be that of a
+            // script of somebody else, and ours has not begun. `start` begins all that wait, and leaves alone those that run.
+            if tokio::time::timeout(BEGINS, self.heard.notified()).await.is_err() {
+                self.bus.call_method(Some(KWIN), "/Scripting", Some("org.kde.kwin.Scripting"), "start", &()).await.map_err(|e| e.to_string())?;
+                let _ = tokio::time::timeout(PATIENCE, self.heard.notified()).await;
+            }
             return Ok(());
         }
         Err("KWin pencere betiğini kabul etmedi.".into())
+    }
+}
+
+/// KWin loses the end of a picture when the pipe is full as it closes it: what is still in the buffer of its QFile, of 16 KiB.
+/// These are the lowest few lines of the screen, which stay black. A picture that lacks more is left as it is, and refused.
+fn fill_end(bytes: &mut Vec<u8>, whole: usize) {
+    if bytes.len() < whole && whole - bytes.len() <= 16 * 1024 {
+        bytes.resize(whole, 0);
     }
 }
 
@@ -727,6 +768,16 @@ impl Picture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_very_end_of_a_picture_may_lack() {
+        let (stride, height) = (1280 * 4, 800);
+        for (lacks, good) in [(0, true), (8192, true), (16 * 1024, true), (16 * 1024 + 1, false), (stride * height / 2, false)] {
+            let mut bytes = vec![200; stride * height - lacks];
+            fill_end(&mut bytes, stride * height);
+            assert_eq!(Picture::new(&bytes, 1280, height, stride, 4).is_ok(), good, "{lacks}");
+        }
+    }
 
     #[test]
     fn picture_reads_both_orders_and_hides_secrets() {
