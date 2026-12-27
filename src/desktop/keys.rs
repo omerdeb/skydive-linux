@@ -35,14 +35,6 @@ pub fn mouse_button_evdev(name: &str) -> i32 {
     }
 }
 
-pub fn mouse_button_x11(name: &str) -> u8 {
-    match name.trim().to_ascii_lowercase().as_str() {
-        "right" | "sag" | "sağ" | "secondary" => 3,
-        "middle" | "orta" => 2,
-        _ => 1,
-    }
-}
-
 /// Normalize normalized 0..1000 coordinates into absolute coordinates inside a rectangle.
 pub fn denormalize(nx: f64, ny: f64, width: u32, height: u32) -> (f64, f64) {
     let x = (nx.clamp(0.0, 1000.0) / 1000.0) * (width.max(1) as f64 - 1.0);

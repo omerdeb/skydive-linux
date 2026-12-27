@@ -7,7 +7,7 @@ pub enum Job {
     Steps(Vec<Action>),
     OpenApp { id: String, name: String },
     OpenUrl { url: String, name: String },
-    /// A thing KWin does to the window in front.
+    /// A thing the desktop does to the window in front.
     Window { work: &'static str, done: &'static str },
     CloseWindow,
     Media { method: &'static str, done: &'static str },

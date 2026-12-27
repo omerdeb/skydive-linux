@@ -1,13 +1,16 @@
-//! Combined Wayland RemoteDesktop + ScreenCast portal driver (zbus 5) with PipeWire PNG streaming.
+//! GNOME, and any Wayland desktop that lets programs act only when the person allows it. Combined RemoteDesktop + ScreenCast portal driver (zbus 5) with PipeWire PNG streaming.
 //! Self-framing PNG stream decoding adapted from lymvista/DeskDive (MIT OR Apache-2.0).
 
-use crate::desktop::keys;
+use crate::desktop::{
+    clipboard, hand, keymap, keys,
+    kwin::{covered, Cover, Covered, Curtain},
+};
 use base64::Engine;
 use futures::StreamExt;
 use image::{codecs::jpeg::JpegEncoder, DynamicImage, GenericImageView, ImageFormat};
 use std::{
     collections::HashMap,
-    io::{Cursor, Write},
+    io::Cursor,
     process::{Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -76,6 +79,7 @@ pub struct WaylandPortal {
     connected: Arc<AtomicBool>,
     restore_token: Arc<RwLock<Option<String>>>,
     on_token: TokenCallback,
+    curtain: Arc<RwLock<Option<Curtain>>>,
 }
 
 impl WaylandPortal {
@@ -86,6 +90,30 @@ impl WaylandPortal {
             connected: Arc::new(AtomicBool::new(false)),
             restore_token: Arc::new(RwLock::new(initial_token)),
             on_token,
+            curtain: Arc::default(),
+        }
+    }
+
+    pub fn set_curtain(&self, curtain: Curtain) {
+        *self.curtain.write().unwrap() = Some(curtain);
+    }
+
+    pub(super) async fn cover(&self, cover: Cover) -> Covered {
+        let curtain = self.curtain.read().unwrap().clone();
+        covered(curtain, cover).await
+    }
+
+    pub async fn is_free(&self) -> bool {
+        match Connection::session().await {
+            Ok(bus) => !super::is_locked(&bus).await,
+            Err(_) => true,
+        }
+    }
+
+    pub(super) async fn may_act(&self) -> Result<(), String> {
+        match Connection::session().await {
+            Ok(bus) => super::may_act(&bus).await,
+            Err(_) => Ok(()),
         }
     }
 
@@ -114,6 +142,14 @@ impl WaylandPortal {
                 *w = Some(tok.clone());
             }
             (self.on_token)(tok);
+        }
+        // GNOME makes the mouse and the keyboard of the session when they are first used, and programs that hear of them only then miss
+        // what comes right after. So first a movement to nowhere, and Shift alone, which writes nothing.
+        let nothing: HashMap<&str, Value<'_>> = HashMap::new();
+        let (bus, path) = (&session.bus, &session.session_path);
+        let _ = bus.call_method(Some(PORTAL_SERVICE), PORTAL_PATH, Some(REMOTE_DESKTOP), "NotifyPointerMotion", &(path, &nothing, 0f64, 0f64)).await;
+        for state in [1u32, 0] {
+            let _ = bus.call_method(Some(PORTAL_SERVICE), PORTAL_PATH, Some(REMOTE_DESKTOP), "NotifyKeyboardKeycode", &(path, &nothing, hand::LEFT_SHIFT as i32, state)).await;
         }
         *guard = Some(session);
         self.connected.store(true, Ordering::Relaxed);
@@ -164,19 +200,17 @@ impl WaylandPortal {
             self.connect().await?;
         }
         if self.is_connected() {
-            let start_wait = Instant::now();
+            let _covered = self.cover(Cover::Hidden).await;
+            // Without our own windows: a picture that began before they were gone may still come.
+            let wanted = Instant::now() + Duration::from_millis(180);
+            let latest = || self.latest.read().ok().and_then(|g| g.clone());
             let raw = loop {
-                if let Ok(g) = self.latest.read() {
-                    if let Some(frame) = g.as_ref() {
-                        if frame.captured_at.elapsed() < Duration::from_secs(5) {
-                            break Some(frame.clone());
-                        }
-                    }
+                match latest() {
+                    Some(frame) if frame.captured_at >= wanted => break Some(frame),
+                    // Where nothing moves, nothing new comes.
+                    last if wanted.elapsed() > Duration::from_millis(500) => break last,
+                    _ => tokio::time::sleep(Duration::from_millis(30)).await,
                 }
-                if start_wait.elapsed() > Duration::from_millis(900) {
-                    break self.latest.read().ok().and_then(|g| g.clone());
-                }
-                tokio::time::sleep(Duration::from_millis(40)).await;
             };
             if let Some(frame) = raw {
                 let geom = self
@@ -200,7 +234,10 @@ impl WaylandPortal {
         tokio::task::spawn_blocking(fallback_capture_png)
             .await
             .map_err(|e| e.to_string())?
-            .and_then(|bytes| encode_jpeg_frame(&bytes, (0, 0, 1920, 1080)))
+            .and_then(|bytes| {
+                let (w, h) = image::ImageReader::with_format(Cursor::new(&bytes), ImageFormat::Png).into_dimensions().map_err(|e| e.to_string())?;
+                encode_jpeg_frame(&bytes, (0, 0, w, h))
+            })
     }
 
     pub async fn move_mouse(&self, nx: f64, ny: f64) -> Result<(), String> {
@@ -221,6 +258,7 @@ impl WaylandPortal {
     }
 
     pub async fn click(&self, nx: f64, ny: f64, button: &str, double: bool) -> Result<(), String> {
+        self.may_act().await?;
         self.connect().await?;
         let (bus, session, stream) = self.session_tuple().await?;
         let (x, y) = keys::denormalize(nx, ny, stream.logical_w, stream.logical_h);
@@ -266,6 +304,7 @@ impl WaylandPortal {
     }
 
     pub async fn drag(&self, x1: f64, y1: f64, x2: f64, y2: f64) -> Result<(), String> {
+        self.may_act().await?;
         self.connect().await?;
         let (bus, session, stream) = self.session_tuple().await?;
         let (sx, sy) = keys::denormalize(x1, y1, stream.logical_w, stream.logical_h);
@@ -319,6 +358,7 @@ impl WaylandPortal {
     }
 
     pub async fn scroll(&self, nx: f64, ny: f64, dx: i32, dy: i32) -> Result<(), String> {
+        self.may_act().await?;
         self.connect().await?;
         let (bus, session, stream) = self.session_tuple().await?;
         let (x, y) = keys::denormalize(nx, ny, stream.logical_w, stream.logical_h);
@@ -358,6 +398,7 @@ impl WaylandPortal {
     }
 
     pub async fn press_keys(&self, raw_keys: &[String]) -> Result<(), String> {
+        self.may_act().await?;
         self.connect().await?;
         let tokens = keys::expand_key_tokens(raw_keys);
         if tokens.is_empty() {
@@ -412,47 +453,34 @@ impl WaylandPortal {
         Ok(())
     }
 
-    pub async fn type_text(&self, text: &str, active_app: &str) -> Result<(), String> {
+    pub async fn type_text(&self, text: &str, active_app: &str, paste: bool) -> Result<(), String> {
+        self.may_act().await?;
         self.connect().await?;
         if text.is_empty() {
             return Ok(());
         }
-        let is_short_ascii = text.is_ascii()
-            && text.len() <= 12
-            && !text.contains('\n')
-            && !text.contains('\t');
-
-        if is_short_ascii {
+        // GNOME leaves out, without a word, the letters that the layout that is on does not have.
+        let letters = text.to_owned();
+        let has_keys = !text.chars().any(char::is_control)
+            && tokio::task::spawn_blocking(move || hand::keymap_of_person().is_some_and(|m| m.has_everywhere(&letters))).await.unwrap_or(false);
+        if has_keys && !paste && text.chars().count() <= 60 {
             return self.type_via_keysyms(text).await;
         }
-
-        // Preserve clipboard + paste via wl-copy for flawless Turkish/UTF-8 text input.
-        if let Ok(prev) = clipboard_read() {
-            if clipboard_write(text).is_ok() {
-                tokio::time::sleep(Duration::from_millis(35)).await;
-                let combo = if keys::is_terminal_app(active_app) {
-                    vec!["ctrl".into(), "shift".into(), "v".into()]
-                } else {
-                    vec!["ctrl".into(), "v".into()]
-                };
-                let res = self.press_keys(&combo).await;
-                tokio::time::sleep(Duration::from_millis(90)).await;
-                if let Some(old) = prev {
-                    let _ = clipboard_write(&old);
-                }
-                if res.is_ok() {
-                    return Ok(());
-                }
-            }
+        let combo = if keys::is_terminal_app(active_app) { "ctrl+shift+v" } else { "ctrl+v" };
+        let pasted = clipboard::pasting(text, self.press_keys(&[combo.into()])).await;
+        // Without a clipboard; but a new line sent as a key could send a message.
+        if pasted.is_err() && has_keys {
+            return self.type_via_keysyms(text).await;
         }
-        self.type_via_keysyms(text).await
+        pasted
     }
 
     async fn type_via_keysyms(&self, text: &str) -> Result<(), String> {
         let (bus, session, _) = self.session_tuple().await?;
         let empty: HashMap<&str, Value<'_>> = HashMap::new();
         for ch in text.chars() {
-            let sym = keys::char_to_keysym(ch);
+            // By the name the layouts use: "ş" of the Turkish keyboard is not the one of Unicode.
+            let sym = keymap::keysym(ch) as i32;
             bus.call_method(
                 Some(PORTAL_SERVICE),
                 PORTAL_PATH,
@@ -486,38 +514,10 @@ impl WaylandPortal {
     }
 }
 
-fn clipboard_read() -> Result<Option<String>, String> {
-    let out = Command::new("wl-paste")
-        .arg("--no-newline")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-        .map_err(|e| e.to_string())?;
-    if out.status.success() {
-        Ok(Some(String::from_utf8_lossy(&out.stdout).into_owned()))
-    } else {
-        Ok(None)
-    }
-}
-
-fn clipboard_write(text: &str) -> Result<(), String> {
-    let mut child = Command::new("wl-copy")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(text.as_bytes())
-            .map_err(|e| e.to_string())?;
-    }
-    let status = child.wait().map_err(|e| e.to_string())?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err("wl-copy başarısız".into())
-    }
+/// Tells the portal which program this is, so that it asks by name and remembers the answer. Older ones do not listen.
+pub(super) async fn introduce(bus: &Connection) {
+    let nothing: HashMap<&str, Value<'_>> = HashMap::new();
+    let _ = bus.call_method(Some(PORTAL_SERVICE), PORTAL_PATH, Some("org.freedesktop.host.portal.Registry"), "Register", &("skydive-linux", nothing)).await;
 }
 
 async fn signals(
@@ -573,6 +573,7 @@ async fn open_combined_session(
     let bus = Connection::session()
         .await
         .map_err(|e| format!("D-Bus oturumuna bağlanılamadı: {e}"))?;
+    introduce(&bus).await;
     let mut responses = signals(&bus, REQUEST_IFACE, "Response").await?;
     let mut closed = signals(&bus, SESSION_IFACE, "Closed").await?;
 
@@ -633,7 +634,7 @@ async fn open_combined_session(
     src_opts.insert("types", Value::from(1u32)); // MONITOR
     src_opts.insert("multiple", Value::from(false));
     src_opts.insert("cursor_mode", Value::from(2u32)); // Embedded cursor
-    src_opts.insert("persist_mode", Value::from(2u32));
+    // Nothing of keeping it: the portal refuses that here, the devices above carry it for the whole session.
     let reply = bus
         .call_method(
             Some(PORTAL_SERVICE),
@@ -861,7 +862,7 @@ fn fallback_capture_png() -> Result<Vec<u8>, String> {
         .unwrap_or_default()
         .to_ascii_lowercase()
         .contains("kde");
-    let ok = if is_kde || glib::find_program_in_path("spectacle").is_some() {
+    let ok = if is_kde {
         Command::new("spectacle")
             .args(["-b", "-n", "-m", "-o"])
             .arg(&path)
@@ -883,7 +884,7 @@ fn fallback_capture_png() -> Result<Vec<u8>, String> {
     };
     if !ok {
         let _ = std::fs::remove_file(&path);
-        return Err("Ekran görüntüsü alınamadı (ScreenCast veya spectacle gerekli).".into());
+        return Err("Ekran görüntüsü alınamadı (Ayarlar › İzinler'den ekran iznini verin).".into());
     }
     let data = std::fs::read(&path).map_err(|e| e.to_string());
     let _ = std::fs::remove_file(&path);

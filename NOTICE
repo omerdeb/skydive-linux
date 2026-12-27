@@ -30,7 +30,10 @@ and licenses/Whisper.txt. Source archives contain neither library nor weights.
 
 src/at.rs contains generated declarations for Debian 13 libatspi, dynamically
 linked under LGPL-2.1-or-later. See licenses/LGPL-2.1.txt. GTK and gtk-layer-shell
-are independent shared libraries. Cargo.lock records Rust dependency versions.
+are independent shared libraries. The archive for other systems carries Ubuntu's
+unchanged libgtk-layer-shell.so.0 (MIT, with headers of GTK under LGPL-3.0-or-later;
+source: https://github.com/wmww/gtk-layer-shell, version 0.8.2), which can be replaced.
+Its notices are in lib/libgtk-layer-shell.copyright. Cargo.lock records Rust dependency versions.
 
 The launch films in docs/ (demo.mp4 and demo-tr.mp4, rendered by
 tools/render-launch and mixed by tools/build-launch-audio; vertical demo

@@ -167,6 +167,9 @@ function place() {
   say('places', {places, mark: shown(mark)});
 }
 
+// The window gets its size only when it is shown, and all of this is measured from its middle.
+addEventListener('resize', place);
+
 window.level = value => { $('cloud').style.transform = `scale(${1 + .2 * Math.min(1, Math.max(0, value))})`; };
 window.focusBar = () => { entry.value = ''; bar.classList.remove('written'); entry.focus(); };
 
@@ -181,21 +184,24 @@ entry.addEventListener('keydown', e => {
   if (e.key === 'Escape') say('close_bar');
   if (e.ctrlKey && e.key.toLowerCase() === 'd') { e.preventDefault(); say('speak'); }
 });
-// Pulled aside, it goes to that corner; clicked, it opens to write.
+// Pulled aside, it goes to that corner, or to the other screen; clicked, it opens to write.
 let from = null;
-mark.addEventListener('pointerdown', e => { if (e.button === 0 && !e.target.closest('button')) { from = e.clientX; mark.setPointerCapture(e.pointerId); } });
+mark.addEventListener('pointerdown', e => { if (e.button === 0 && !e.target.closest('button')) { from = [e.clientX, e.clientY]; mark.setPointerCapture(e.pointerId); } });
 mark.addEventListener('pointerup', e => {
   if (from === null) return;
-  const far = e.clientX - from;
+  const [x, y] = [e.clientX - from[0], e.clientY - from[1]];
   from = null;
-  if (Math.abs(far) < 6) return say('write');
-  if (Math.abs(far) < 60) return;
+  if (Math.hypot(x, y) < 6) return say('write');
+  say('pulled', {x, y});
+});
+// By one, or to the middle.
+window.toSide = by => {
   const sides = ['left', 'center', 'right'];
-  side = sides[Math.min(2, Math.max(0, sides.indexOf(side) + Math.sign(far)))];
+  side = by ? sides[Math.min(2, Math.max(0, sides.indexOf(side) + by))] : 'center';
   document.body.classList.remove(...sides);
   document.body.classList.add(side);
   place();
-});
+};
 label.addEventListener('click', () => say('write'));
 for (const type of ['wheel', 'pointerdown', 'pointerenter']) $('text').addEventListener(type, () => say('reading'), {passive: true});
 say('ready');

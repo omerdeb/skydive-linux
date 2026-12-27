@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Does with a real desktop what the agent does, through `skydive-linux --mcp`: looks, clicks, types, scrolls, drags and moves windows.
+
+    tests/every-desktop PROGRAM WAY [tiles] [places-unknown]
+
+WAY is what the program must have chosen: x11, wlr, portal or kwin. Run it inside a private session (see tests/session)."""
+import base64
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+program, way = sys.argv[1:3]
+here = os.path.dirname(os.path.abspath(__file__))
+log = tempfile.mktemp()
+open(log, "w").close()
+config = tempfile.mkdtemp()
+env = {**os.environ, "XDG_CONFIG_HOME": config}
+server = subprocess.Popen([program, "--mcp"], stdin=-1, stdout=-1, text=True, env=env)
+failed = []
+
+
+def call(name, **arguments):
+    server.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}) + "\n")
+    server.stdin.flush()
+    answer = json.loads(server.stdout.readline())
+    if "error" in answer:
+        raise RuntimeError(answer["error"]["message"])
+    return answer["result"]["content"]
+
+
+def act(action, **args):
+    return call("desktop_act", action=action, args=args)[0]["text"]
+
+
+def lines():
+    return open(log).read().splitlines()
+
+
+def wait(what, seconds=4):
+    until = time.time() + seconds
+    while time.time() < until:
+        if what(lines()):
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def check(name, work):
+    open(log, "w").close()
+    try:
+        done = work()
+    except Exception as problem:  # noqa: BLE001
+        done = f"{type(problem).__name__}: {problem}"
+    good = done is True or done is None
+    print(("ok    " if good else "FAIL  ") + name + ("" if good else f": {done} | {lines()[-6:]}"), flush=True)
+    if not good:
+        failed.append(name)
+
+
+def seen(words):
+    """The middle of what the program says is there, in thousandths of the screen."""
+    text, picture = call("observe_screen")
+    for line in text["text"].splitlines():
+        if words in line and "@" in line:
+            x, y = line.split("@")[1].split()[0].split(",")
+            return float(x), float(y)
+    raise RuntimeError(f"{words} not seen in: {text['text'][:400]}")
+
+
+def status():
+    about = json.loads(call("task_status")[0]["text"])
+    return True if about["way"] == way else f"way is {about['way']}"
+
+
+def picture():
+    text, shot = call("observe_screen")
+    raw = base64.b64decode(shot["data"])
+    if out := os.environ.get("SHOTS"):
+        open(os.path.join(out, f"{way}.jpg"), "wb").write(raw)
+    return True if len(raw) > 4000 and "Skydive Fixture" in text["text"] else f"{len(raw)} bytes, {text['text'][:200]}"
+
+
+fixture = subprocess.Popen([sys.executable, os.path.join(here, "window.py"), log])
+try:
+    if not wait(lambda all: "ready" in all, 20):
+        sys.exit("the window did not open")
+    check("finds its way", status)
+    if way == "portal":
+        # The person goes to the window, and allows what is asked with the first picture.
+        subprocess.run([os.path.join(here, "gnome-person"), "desk"], check=True)
+        subprocess.Popen([os.path.join(here, "gnome-person"), "share"])
+    check("sees the window", picture)
+    if "places-unknown" in sys.argv:
+        # The compositor does not tell where the windows are, so this one fills the screen, with the button at its lower edge.
+        act("window", work="maximize")
+        time.sleep(0.8)
+        button = 500, 976
+    else:
+        button = seen('"Deneme"')
+
+    def at_area():
+        """Above the button and the entry, where only the mouse counts."""
+        return button[0], button[1] - 150
+
+    check("presses a button", lambda: act("click", x=button[0], y=button[1]) and wait(lambda all: "clicked" in all))
+    check("presses it again, with the mouse", lambda: act("click", x=button[0], y=button[1]) and wait(lambda all: "clicked" in all))
+    check("clicks", lambda: act("click", x=at_area()[0], y=at_area()[1]) and wait(lambda all: "press 1" in all and any(l.startswith("release 1") for l in all)))
+    check("clicks with the right button", lambda: act("click", x=at_area()[0], y=at_area()[1], button="right") and wait(lambda all: "press 3" in all))
+    check("clicks twice", lambda: act("click", x=at_area()[0], y=at_area()[1], double=True) and wait(lambda all: "double 1" in all))
+    check("scrolls", lambda: act("scroll", x=at_area()[0], y=at_area()[1], dy=3) and wait(lambda all: sum(l.startswith("scroll") for l in all) >= 3))
+
+    def drag():
+        x, y = at_area()
+        act("drag", x1=x - 60, y1=y, x2=x + 60, y2=y)
+        return wait(lambda all: any(l.startswith("release 1") for l in all))
+
+    check("drags", drag)
+
+    def types(text, clear=True):
+        if clear:
+            act("press_keys", keys=["ctrl", "a"])
+            act("press_keys", keys=["delete"])
+        open(log, "w").close()
+        act("type_text", text=text)
+        return wait(lambda all: f"text {text}" in all)
+
+    act("click", x=button[0], y=button[1] - 45)
+    check("types", lambda: types("Merhaba, Dunya! (42)"))
+    check("types Turkish", lambda: types("Şu ığdır çiğ köftesi: ĞÜİÖÇ"))
+    check("types what no keyboard has", lambda: types("日本 → ½ 🙂"))
+    check("presses Enter", lambda: act("press_keys", keys=["enter"]) and wait(lambda all: "enter" in all))
+    if "tiles" in sys.argv or "places-unknown" in sys.argv:
+        print("skip  maximizes")
+    else:
+        check("maximizes", lambda: act("window", work="maximize") and wait(lambda all: any(l.startswith("state") for l in all)))
+    if "places-unknown" not in sys.argv:
+        check("puts it on the left half", lambda: act("window", work="halfLeft") == "Done." or "not done")
+    check("closes", lambda: act("window", work="close") and wait(lambda all: "closed" in all))
+    if way == "portal":
+
+        def refuses():
+            subprocess.run([os.path.join(here, "gnome-person"), "ask"], check=True)
+            try:
+                act("type_text", text="x")
+            except RuntimeError as why:
+                return "ifre" in str(why) or str(why)
+            return "typed"
+
+        check("leaves a password to the person", refuses)
+finally:
+    fixture.kill()
+    server.kill()
+print(f"{way}: " + ("all good" if not failed else f"{len(failed)} failed"))
+sys.exit(bool(failed))

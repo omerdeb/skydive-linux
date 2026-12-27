@@ -1,3 +1,5 @@
+use crate::desktop;
+use gio::prelude::*;
 use regex::Regex;
 use std::process::Command;
 pub type Reply = Result<String, String>;
@@ -70,6 +72,11 @@ impl Action {
             Self::Control(t) => t.label(),
         }
     }
+    /// What is done by the desktop itself where it is not Plasma.
+    pub fn desktop_work(&self) -> Option<&'static str> {
+        let Self::Basic(i) = self else { return None };
+        ["next", "prev", "overview"].into_iter().find(|w| *w == LIST[*i].0)
+    }
     pub fn run(&self) -> Reply {
         match self {
             Self::Control(t) => return t.apply(),
@@ -82,11 +89,12 @@ impl Action {
             Self::Basic(i) => {
                 let key = LIST[*i].0;
                 let ids: &[&str] = match key {
-                    "calc" => &["org.kde.kcalc", "org.gnome.Calculator"],
-                    "editor" => &["org.kde.kwrite", "org.kde.kate", "org.gnome.TextEditor"],
-                    "files" => &["org.kde.dolphin", "org.gnome.Nautilus"],
-                    "settings" => &["systemsettings", "org.kde.systemsettings"],
-                    "browser" => &["firefox-esr", "firefox", "org.mozilla.firefox"],
+                    "calc" => desktop::CALCULATORS,
+                    "editor" => desktop::EDITORS,
+                    "files" => desktop::FILES,
+                    "settings" => desktop::SETTINGS,
+                    "browser" => desktop::BROWSERS,
+                    "screenshot" if !desktop::is_desktop("KDE") => return screenshot(),
                     "time" | "date" => {
                         return run(
                             "date",
@@ -119,26 +127,43 @@ impl Action {
                             ),
                             _ => return Err("Geçersiz komut.".into()),
                         };
-                        return run(
-                            "qdbus6",
-                            &[
-                                "org.kde.kglobalaccel",
-                                path,
-                                "org.kde.kglobalaccel.Component.invokeShortcut",
-                                shortcut,
-                            ],
-                        );
+                        // The names of `qdbus` differ from one system to the next, so the bus is asked directly.
+                        let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).map_err(|e| e.to_string())?;
+                        return bus
+                            .call_sync(Some("org.kde.kglobalaccel"), path, "org.kde.kglobalaccel.Component", "invokeShortcut", Some(&(shortcut,).to_variant()), None, gio::DBusCallFlags::NONE, 5000, gio::Cancellable::NONE)
+                            .map(|_| "İstek gönderildi.".into())
+                            .map_err(|_| "İşlem gerçekleştirilemedi.".into());
                     }
                 };
-                for id in ids {
-                    if gio::DesktopAppInfo::new(&format!("{id}.desktop")).is_some() {
-                        return run("gtk-launch", &[id]);
-                    }
-                }
-                Err("Uygulama bulunamadı.".into())
+                let app = desktop::first_of(ids).ok_or("Uygulama bulunamadı.")?;
+                app.launch(&[], gio::AppLaunchContext::NONE).map_err(|e| format!("Uygulama başlatılamadı: {e}"))?;
+                Ok("İstek gönderildi.".into())
             }
         }
     }
+}
+/// The person chooses the part of the screen, with what their desktop has for it.
+fn screenshot() -> Reply {
+    let known: [&[&str]; 4] = [&["xfce4-screenshooter", "-r"], &["mate-screenshot", "-a"], &["gnome-screenshot", "-a"], &["cinnamon-screenshot", "-a"]];
+    if let Some(command) = known.iter().find(|c| glib::find_program_in_path(c[0]).is_some()) {
+        return Command::new(command[0]).args(&command[1..]).spawn().map(|_| "İstek gönderildi.".into()).map_err(|e| e.to_string());
+    }
+    let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).map_err(|e| e.to_string())?;
+    let options = glib::VariantDict::new(None);
+    options.insert("interactive", true);
+    bus.call_sync(
+        Some("org.freedesktop.portal.Desktop"),
+        "/org/freedesktop/portal/desktop",
+        "org.freedesktop.portal.Screenshot",
+        "Screenshot",
+        Some(&glib::Variant::tuple_from_iter(["".to_variant(), options.end()])),
+        None,
+        gio::DBusCallFlags::NONE,
+        5000,
+        gio::Cancellable::NONE,
+    )
+    .map(|_| "İstek gönderildi.".into())
+    .map_err(|_| "Bu masaüstünde ekran görüntüsü aracı bulunamadı.".into())
 }
 fn run(name: &str, args: &[&str]) -> Reply {
     let out = Command::new(name)

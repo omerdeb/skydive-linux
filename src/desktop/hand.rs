@@ -12,11 +12,11 @@ use wayland_protocols_plasma::{
     keystate::client::org_kde_kwin_keystate::{self, OrgKdeKwinKeystate},
 };
 
-const LEFT_CTRL: u32 = 29;
-const LEFT_SHIFT: u32 = 42;
-const RIGHT_ALT: u32 = 100;
+pub(super) const LEFT_CTRL: u32 = 29;
+pub(super) const LEFT_SHIFT: u32 = 42;
+pub(super) const RIGHT_ALT: u32 = 100;
 /// Longer than this, a text is pasted: as keys it would take long to appear.
-const LONGEST_AS_KEYS: usize = 400;
+pub(super) const LONGEST_AS_KEYS: usize = 400;
 
 #[derive(Default)]
 struct State {
@@ -145,7 +145,7 @@ impl Hand {
     }
 }
 
-fn push(keys: &mut Vec<u32>, stroke: Stroke) {
+pub(super) fn push(keys: &mut Vec<u32>, stroke: Stroke) {
     let wanted = [(stroke.shift, LEFT_SHIFT), (stroke.level3, RIGHT_ALT), (true, stroke.key)];
     for (_, key) in wanted.into_iter().filter(|(on, _)| *on) {
         if !keys.contains(&key) {
@@ -183,7 +183,22 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
     }
 }
 
-fn read_keymap(fd: impl AsFd, size: usize) -> Option<String> {
+/// The keys of the person as the compositor tells every program.
+pub(super) fn keymap_of_person() -> Option<Keymap> {
+    let connection = Connection::connect_to_env().ok()?;
+    let (globals, mut queue) = registry_queue_init::<State>(&connection).ok()?;
+    let handle = queue.handle();
+    let seat: wl_seat::WlSeat = globals.bind(&handle, 1..=1, ()).ok()?;
+    let mut state = State::default();
+    seat.get_keyboard(&handle, ());
+    // Twice: a compositor may answer the first question before it has read the second.
+    for _ in 0..2 {
+        queue.roundtrip(&mut state).ok()?;
+    }
+    state.keymap
+}
+
+pub(super) fn read_keymap(fd: impl AsFd, size: usize) -> Option<String> {
     use std::os::unix::fs::FileExt;
     let file = std::fs::File::from(fd.as_fd().try_clone_to_owned().ok()?);
     let mut bytes = vec![0; size];

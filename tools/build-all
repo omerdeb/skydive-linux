@@ -1,0 +1,10 @@
+#!/bin/sh
+# Every package, from one program, into dist/. Meant for the container of packaging/build.Dockerfile.
+set -eu
+cd "$(dirname "$0")/.."
+[ -f build/whisper/libwhisper.a ] || tools/setup-voice
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$PWD=skydive-linux"
+cargo build --release --locked --target-dir target/package -j "${JOBS:-3}"
+bin=target/package/release/skydive-linux
+for kind in deb rpm tar; do "tools/build-$kind" "$bin"; done
+ls -l dist

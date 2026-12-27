@@ -2,6 +2,7 @@ name: Desktop checks
 on:
   push:
     branches: [main]
+    tags: ["v*"]
     paths-ignore: ["**.md", "docs/**"]
   pull_request:
   workflow_dispatch:
@@ -21,4 +22,70 @@ jobs:
           cargo test --locked --release
           env GDK_BACKEND=x11 XDG_SESSION_TYPE=x11 SKYDIVE_ISOLATED=1 xvfb-run -a dbus-run-session -- cargo test --locked --release --test desktop -- --ignored
           desktop-file-validate assets/skydive-linux.desktop
-          ./tools/build-deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: program
+          path: target/release/skydive-linux
+          retention-days: 3
+
+  # The program does its work on each of these, in a private session.
+  desktops:
+    needs: test
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { kind: xfwm4, way: x11, install: xfwm4 }
+          - { kind: marco, way: x11, install: marco mate-settings-daemon-common }
+          - { kind: muffin, way: x11, install: muffin cinnamon-settings-daemon }
+          - { kind: metacity, way: x11, install: metacity }
+          - { kind: openbox, way: x11, install: openbox }
+          - { kind: i3, way: x11, install: i3-wm, flags: tiles }
+          - { kind: sway, way: wlr, install: sway libcap2-bin }
+          - { kind: labwc, way: wlr, install: labwc, flags: places-unknown }
+    name: ${{ matrix.kind }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: program, path: bin }
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ${{ matrix.install }} xvfb x11-xkb-utils xkb-data xdotool wtype grim imagemagick dbus dbus-daemon at-spi2-core python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0 fonts-dejavu-core libgtk-layer-shell0 libwebkit2gtk-4.1-0 librsvg2-common libxkbcommon0 libvulkan1 libgomp1 pulseaudio-utils procps
+          useradd -m tester && chmod +x bin/skydive-linux
+          # It may ask for more time than others, which a container does not allow.
+          if [ "${{ matrix.kind }}" = sway ]; then setcap -r /usr/bin/sway || true; fi
+          su tester -c "tests/session ${{ matrix.kind }} tests/every-desktop $PWD/bin/skydive-linux ${{ matrix.way }} ${{ matrix.flags }}"
+          su tester -c "tests/session ${{ matrix.kind }} tests/whole-program $PWD/bin/skydive-linux"
+
+  gnome:
+    needs: test
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: program, path: bin }
+      - run: |
+          dnf install -y --setopt=install_weak_deps=False gnome-shell xdg-desktop-portal-gnome pipewire wireplumber pipewire-gstreamer gstreamer1-plugins-good gstreamer1-plugins-base-tools python3-dbusmock python3-gobject dbus-daemon procps-ng dejavu-sans-fonts gtk3 gtk-layer-shell webkit2gtk4.1 at-spi2-core librsvg2 libxkbcommon libgomp vulkan-loader pulseaudio-utils glib2 util-linux
+          useradd -m tester && chmod +x bin/skydive-linux
+          mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
+          su tester -c "tests/session gnome tests/every-desktop $PWD/bin/skydive-linux portal places-unknown"
+          su tester -c "tests/session gnome tests/whole-program $PWD/bin/skydive-linux"
+
+  # Large and slow, so only for a release, or when asked for.
+  packages:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          docker build -t skydive-build -f packaging/build.Dockerfile packaging
+          docker run --rm -v "$PWD:/src" -w /src skydive-build tools/build-all
+          for system in debian:trixie ubuntu:24.04 fedora:latest archlinux:latest; do
+            docker run --rm -v "$PWD:/src:ro" "$system" /src/tests/installed /src/dist
+          done
+          docker run --rm -v "$PWD:/src:ro" debian:trixie /src/tests/installed /src/dist archive
+      - uses: actions/upload-artifact@v4
+        with: { name: packages, path: dist, compression-level: 0, retention-days: 5 }

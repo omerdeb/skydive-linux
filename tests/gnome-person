@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""The person at a private GNOME: presses and types through what GNOME has for remote desktops, apart from Skydive.
+
+    tests/gnome-person move X Y | click X Y | key CODE[+CODE]... | shot FILE | desk [X Y] | share | ask"""
+import sys
+import time
+
+import gi
+
+gi.require_version("Atspi", "2.0")
+from gi.repository import Gio, GLib
+
+bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+
+
+def call(name, path, face, method, args=None, kind=None):
+    return bus.call_sync(name, path, face, method, args, kind and GLib.VariantType(kind), 0, 5000, None)
+
+
+class Person:
+    def __init__(self):
+        name = "org.gnome.Mutter.RemoteDesktop"
+        path = call(name, "/org/gnome/Mutter/RemoteDesktop", name, "CreateSession").unpack()[0]
+        self.do = lambda method, args=None: call(name, path, name + ".Session", method, args)
+        self.do("Start")
+        time.sleep(0.2)
+
+    def move(self, x, y):
+        # From a corner, since only steps can be told; not from the one that opens the overview. The screen is 1280x800.
+        for step in [(4000.0, 0.0), (0.0, 4000.0), (0.0, 4000.0), (float(x) - 1279, 0.0), (0.0, float(y) - 799)]:
+            self.do("NotifyPointerMotionRelative", GLib.Variant("(dd)", step))
+            time.sleep(0.05)
+
+    def click(self, x, y):
+        self.move(x, y)
+        for down in (True, False):
+            self.do("NotifyPointerButton", GLib.Variant("(ib)", (0x110, down)))
+            time.sleep(0.06)
+
+    def key(self, codes):
+        for down in (True, False):
+            for code in codes if down else reversed(codes):
+                self.do("NotifyKeyboardKeycode", GLib.Variant("(ub)", (code, down)))
+                time.sleep(0.03)
+
+
+def shot(file):
+    call("org.gnome.Shell", "/org/gnome/Shell/Screenshot", "org.gnome.Shell.Screenshot", "Screenshot", GLib.Variant("(bbs)", (True, False, file)))
+
+
+def desk(x=640, y=400):
+    """GNOME starts with all windows side by side; the person chooses the one in the middle."""
+    Person().click(int(x), int(y))
+    time.sleep(0.8)
+
+
+def share(wait=20):
+    """Allows what the dialog of the portal asks for, on a screen of 1280x800 where new windows are centred."""
+    from gi.repository import Atspi
+
+    def is_open():
+        desktop = Atspi.get_desktop(0)
+        apps = [desktop.get_child_at_index(i) for i in range(desktop.get_child_count())]
+        return any(a and a.get_name() == "xdg-desktop-portal-gnome" and a.get_child_count() for a in apps)
+
+    until = time.time() + int(wait)
+    while not is_open():
+        if time.time() > until:
+            raise SystemExit("nothing was asked")
+        time.sleep(0.2)
+    time.sleep(1.2)
+    person = Person()
+    person.click(893, 323)
+    time.sleep(0.5)
+    person.click(926, 189)
+    print("allowed")
+
+
+def ask():
+    """The shell asks for a password, as it does for polkit. Only with `gnome-shell --unsafe-mode`."""
+    script = """(async () => {
+        const {ModalDialog} = await import('resource:///org/gnome/shell/ui/modalDialog.js');
+        const St = (await import('gi://St')).default;
+        const dialog = new ModalDialog({}), entry = new St.PasswordEntry();
+        dialog.contentLayout.add_child(entry);
+        dialog.setInitialKeyFocus(entry);
+        dialog.open();
+    })();"""
+    call("org.gnome.Shell", "/org/gnome/Shell", "org.gnome.Shell", "Eval", GLib.Variant("(s)", (script,)))
+    time.sleep(1)
+
+
+if __name__ == "__main__":
+    what, *about = sys.argv[1:]
+    if what in ("shot", "desk", "share", "ask"):
+        globals()[what](*about)
+    else:
+        person = Person()
+        if what == "key":
+            # The first key of a new keyboard is lost: Shift, which does nothing.
+            person.key([42])
+            time.sleep(0.2)
+            for keys in about:
+                person.key([int(k) for k in keys.split("+")])
+        else:
+            getattr(person, what)(*map(int, about))
+        time.sleep(0.2)

@@ -42,11 +42,13 @@ fn picture(bytes: &'static [u8]) -> Option<gdk_pixbuf::Pixbuf> {
 
 impl Overlay {
     pub fn new() -> Self {
-        let window = gtk::Window::new(gtk::WindowType::Toplevel);
+        // On X11 no window manager has a say in it: it would leave room for the panels, or draw a frame.
+        let window = gtk::Window::new(if shell::is_layered() { gtk::WindowType::Toplevel } else { gtk::WindowType::Popup });
         window.set_accept_focus(false);
         window.set_focus_on_map(false);
         shell::prepare(&window, c"skydive-linux-marks", Place::Whole);
         let let_through = |w: &gtk::Window| w.input_shape_combine_region(Some(&cairo::Region::create()));
+        let_through(&window);
         window.connect_realize(let_through);
         window.connect_size_allocate(move |w, _| let_through(w));
         let inner = Rc::new(Inner {
@@ -84,6 +86,14 @@ impl Overlay {
             inner.mark.replace(Some(Mark { pointer: Some(inner.home()), ..Mark::default() }));
             return inner.go();
         };
+        let mark = Mark {
+            pointer: mark.pointer.map(shell::to_gtk),
+            frame: mark.frame.map(|f| {
+                let ((x, y), (w, h)) = (shell::to_gtk((f.0, f.1)), shell::to_gtk((f.2, f.3)));
+                Frame(x, y, w, h)
+            }),
+            ..mark
+        };
         inner.returns.set(false);
         let at = mark.pointer.or(mark.frame.map(|f| (f.0 + f.2 / 2.0, f.1 + f.3 / 2.0)));
         if let Some(monitor) = shell::monitor_at(at) {
@@ -114,7 +124,7 @@ impl Overlay {
         match at {
             Some(at) => {
                 self.0.mark.replace(Some(Mark { pointer: Some(at), ..Mark::default() }));
-                self.0.window.queue_draw();
+                self.0.redraw();
             }
             None => self.show(None),
         }
@@ -122,6 +132,11 @@ impl Overlay {
 
     pub fn set_home(&self, home: (f64, f64)) {
         self.0.home.set(home);
+    }
+
+    /// The cloud: how far from the middle of its screen, and from the top.
+    pub fn offset(&self) -> (f64, f64) {
+        self.0.home.get()
     }
 
     /// Whether the arrow is out of the cloud.
@@ -141,7 +156,7 @@ impl Overlay {
     /// Out of the picture the model gets.
     pub fn set_hidden(&self, hidden: bool) {
         self.0.hidden.set(hidden);
-        self.0.window.queue_draw();
+        self.0.redraw();
     }
 }
 
@@ -158,8 +173,27 @@ impl Inner {
         self.window.hide();
     }
 
-    fn go(self: &Rc<Self>) {
+    /// Without a compositor what is not drawn would be black, so the window has just the shape of what is.
+    fn redraw(&self) {
+        let screen = self.screen.get();
+        let shape = if shell::is_composited(&self.window) {
+            None
+        } else {
+            let drawn = cairo::ImageSurface::create(cairo::Format::A1, screen.2.max(1.0) as i32, screen.3.max(1.0) as i32);
+            drawn.ok().map(|drawn| {
+                if !self.hidden.get() {
+                    let _ = cairo::Context::new(&drawn).and_then(|c| self.draw(&c));
+                }
+                drawn.flush();
+                unsafe { glib::translate::from_glib_full(gdk::ffi::gdk_cairo_region_create_from_surface(drawn.to_raw_none())) }
+            })
+        };
+        self.window.shape_combine_region(shape.as_ref());
         self.window.queue_draw();
+    }
+
+    fn go(self: &Rc<Self>) {
+        self.redraw();
         if !self.moves.replace(true) {
             let moving = self.clone();
             glib::timeout_add_local(Duration::from_millis(16), move || moving.step());
@@ -176,7 +210,7 @@ impl Inner {
         let left = (to.0 - at.0, to.1 - at.1);
         let has_come = left.0.hypot(left.1) < 0.6;
         self.arrow.set(Some(if has_come { to } else { (at.0 + left.0 * 0.28, at.1 + left.1 * 0.28) }));
-        self.window.queue_draw();
+        self.redraw();
         // The last points of the way back are inside the cloud.
         if self.returns.get() && left.0.hypot(left.1) < 6.0 {
             self.leave();

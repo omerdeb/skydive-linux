@@ -72,6 +72,54 @@ impl Desktop {
         self.windows.iter().find(|w| w.focused && w.pid != own).or_else(|| self.windows.iter().find(|w| w.is_program() && w.pid != own))
     }
 
+    /// The one the person made the main one.
+    pub fn main_screen(&self) -> Option<&Screen> {
+        self.screens.iter().find(|s| s.primary).or(self.screens.first())
+    }
+
+    /// As they stand on the desk, from the left to the right.
+    pub fn in_order(&self) -> Vec<&Screen> {
+        let mut all: Vec<_> = self.screens.iter().collect();
+        all.sort_by(|a, b| (a.frame.0, a.frame.1).partial_cmp(&(b.frame.0, b.frame.1)).unwrap_or(std::cmp::Ordering::Equal));
+        all
+    }
+
+    pub fn screen_of(&self, w: &Window) -> Option<&Screen> {
+        self.screens.iter().find(|s| s.frame.holds(w.frame.0 + w.frame.2 / 2.0, w.frame.1 + w.frame.3 / 2.0))
+    }
+
+    /// The window in front when it is on this screen, or else the first one there.
+    pub fn front_on(&self, screen: &Screen) -> Option<&Window> {
+        let own = std::process::id() as i32;
+        let is_there = |w: &&Window| self.screen_of(w).is_some_and(|s| s.name == screen.name);
+        self.front().filter(is_there).or_else(|| self.windows.iter().filter(|w| w.is_program() && w.pid != own).find(is_there))
+    }
+
+    /// The screen to look at, with its window: the one that was chosen, or else where the person is working.
+    pub(super) fn looked_at(&self, chosen: Option<&str>) -> Option<(&Screen, Option<&Window>)> {
+        match chosen.and_then(|name| self.screens.iter().find(|s| s.name == name)) {
+            Some(screen) => Some((screen, self.front_on(screen))),
+            None => Some((self.screen()?, self.front())),
+        }
+    }
+
+    /// For the model. Nothing when there is only one.
+    pub(super) fn tell_screens(&self, shown: &Screen) -> String {
+        if self.screens.len() < 2 {
+            return String::new();
+        }
+        let all = self.in_order().into_iter().enumerate().map(|(i, s)| {
+            let main = if s.primary { ", ana" } else { "" };
+            let seen = if s.name == shown.name { ", GÖRÜNTÜDEKİ" } else { "" };
+            format!("{}: {}x{}{main}{seen}", i + 1, s.frame.2, s.frame.3)
+        });
+        let mut text = format!("[Ekranlar, soldan sağa] {}\n", all.collect::<Vec<_>>().join(" · "));
+        if let Some((number, front)) = self.front().and_then(|w| Some((self.in_order().iter().position(|s| Some(&s.name) == self.screen_of(w).map(|s| &s.name))? + 1, w))).filter(|(n, _)| self.in_order()[n - 1].name != shown.name) {
+            text.push_str(&format!("[Klavye görüntüdeki ekranda değil: öndeki pencere \"{}\" {number}. ekranda]\n", front.title.chars().take(60).collect::<String>()));
+        }
+        text
+    }
+
     /// Where the person is working: the screen of the window in front, or else of the mouse.
     pub fn screen(&self) -> Option<&Screen> {
         let (x, y) = match self.front() {
@@ -92,11 +140,11 @@ impl Window {
     }
 
     /// The windows in which the system asks the person for a password are only for the person.
-    fn asks_for_password(&self) -> bool {
+    pub(super) fn asks_for_password(&self) -> bool {
         let is = |name: &str| {
             let name = name.to_ascii_lowercase();
             !name.contains("kwalletmanager")
-                && ["polkit", "pinentry", "kwalletd", "ksecretd", "gcr-prompter", "askpass", "kdesu"].iter().any(|n| name.contains(n))
+                && ["polkit", "policykit", "pinentry", "kwalletd", "ksecretd", "gcr-prompter", "askpass", "kdesu"].iter().any(|n| name.contains(n))
         };
         // A program may say any name of itself, but not run from another file.
         let file = std::fs::read_link(format!("/proc/{}/exe", self.pid)).ok();
@@ -165,9 +213,25 @@ struct Link {
 
 /// What the model was last shown: its coordinates are inside that screen.
 #[derive(Clone, Default)]
-struct Seen {
-    screen: Option<Frame>,
-    tree: Option<UiTreeSnapshot>,
+pub(super) struct Seen {
+    pub screen: Option<Frame>,
+    pub tree: Option<UiTreeSnapshot>,
+}
+
+impl Seen {
+    /// From the 0..1000 of the model to the desktop.
+    pub fn place(&self, x: f64, y: f64) -> Result<(f64, f64), String> {
+        let screen = self.screen.ok_or("Önce ekrana bakılmalı (observe_screen).")?;
+        let (dx, dy) = keys::denormalize(x, y, screen.2 as u32, screen.3 as u32);
+        Ok((screen.0 + dx, screen.1 + dy))
+    }
+
+    /// The smallest thing the program says is there, in the desktop.
+    pub fn element_at(&self, x: f64, y: f64) -> Option<access::UiElement> {
+        let (x, y) = self.place(x, y).ok()?;
+        let there = self.tree.iter().flat_map(|t| &t.elements).filter(|e| Frame(e.x as f64, e.y as f64, e.w as f64, e.h as f64).holds(x, y));
+        there.min_by_key(|e| e.w as i64 * e.h as i64).cloned()
+    }
 }
 
 /// What the windows of this program do while the agent looks or acts.
@@ -184,7 +248,15 @@ pub enum Cover {
 pub type Curtain = Arc<dyn Fn(Cover) -> oneshot::Receiver<()> + Send + Sync>;
 
 /// Puts them back, also when the work was stopped halfway.
-struct Covered(Option<Curtain>);
+pub(super) struct Covered(Option<Curtain>);
+
+pub(super) async fn covered(curtain: Option<Curtain>, cover: Cover) -> Covered {
+    let covered = Covered(curtain.clone());
+    if let Some(curtain) = curtain {
+        let _ = tokio::time::timeout(Duration::from_millis(400), curtain(cover)).await;
+    }
+    covered
+}
 
 impl Drop for Covered {
     fn drop(&mut self) {
@@ -259,11 +331,7 @@ impl Kwin {
 
     async fn cover(&self, cover: Cover) -> Covered {
         let curtain = self.0.curtain.read().unwrap().clone();
-        let covered = Covered(curtain.clone());
-        if let Some(curtain) = curtain {
-            let _ = tokio::time::timeout(Duration::from_millis(400), curtain(cover)).await;
-        }
-        covered
+        covered(curtain, cover).await
     }
 
     async fn link(&self) -> Result<&Link, String> {
@@ -326,15 +394,7 @@ impl Kwin {
         if desktop.windows.iter().any(Window::asks_for_password) {
             return Err("Sistem şifre soruyor. Bunu yalnız siz yanıtlayabilirsiniz.".into());
         }
-        let locked = self
-            .link()
-            .await?
-            .bus
-            .call_method(Some("org.freedesktop.ScreenSaver"), "/org/freedesktop/ScreenSaver", Some("org.freedesktop.ScreenSaver"), "GetActive", &())
-            .await
-            .ok()
-            .and_then(|m| m.body().deserialize::<bool>().ok());
-        if locked == Some(true) {
+        if super::is_locked(&self.link().await?.bus).await {
             return Err("Ekran kilitli.".into());
         }
         Ok(desktop)
@@ -357,10 +417,10 @@ impl Kwin {
     }
 
     /// The screen of the person and what its front window says is on it.
-    pub async fn observe(&self) -> Result<(CapturedFrame, Option<UiTreeSnapshot>), String> {
+    pub async fn observe(&self, chosen: Option<&str>) -> Result<(CapturedFrame, Option<UiTreeSnapshot>, String), String> {
         let desktop = self.free_desktop().await?;
-        let screen = desktop.screen().ok_or("Ekran bulunamadı.")?.clone();
-        let front = desktop.front().cloned();
+        let (screen, front) = desktop.looked_at(chosen).ok_or("Ekran bulunamadı.")?;
+        let (screen, front, screens) = (screen.clone(), front.cloned(), desktop.tell_screens(screen));
         let others = desktop.windows.iter().filter(|w| !w.focused && !w.title.is_empty() && w.kind == 0).take(12).map(|w| w.title.chars().take(60).collect()).collect();
         // KWin knows the name of the program even when the program itself says nothing.
         let known = UiTreeSnapshot {
@@ -394,7 +454,7 @@ impl Kwin {
             .await
             .map_err(|e| e.to_string())??;
         *self.0.seen.write().unwrap() = Seen { screen: Some(at), tree: tree.clone() };
-        Ok((frame, tree))
+        Ok((frame, tree, screens))
     }
 
     async fn capture(&self, screen: &Screen) -> Result<Picture, String> {
@@ -435,19 +495,12 @@ impl Kwin {
         Picture::new(&bytes, width, height, stride, format)
     }
 
-    /// From the 0..1000 of the model to the desktop.
-    pub fn place(&self, x: f64, y: f64) -> Result<(f64, f64), String> {
-        let screen = self.0.seen.read().unwrap().screen.ok_or("Önce ekrana bakılmalı (observe_screen).")?;
-        let (dx, dy) = keys::denormalize(x, y, screen.2 as u32, screen.3 as u32);
-        Ok((screen.0 + dx, screen.1 + dy))
+    fn place(&self, x: f64, y: f64) -> Result<(f64, f64), String> {
+        self.0.seen.read().unwrap().place(x, y)
     }
 
-    /// The smallest thing the program says is there, in the desktop.
     pub fn element_at(&self, x: f64, y: f64) -> Option<access::UiElement> {
-        let (x, y) = self.place(x, y).ok()?;
-        let seen = self.0.seen.read().unwrap();
-        let there = seen.tree.iter().flat_map(|t| &t.elements).filter(|e| Frame(e.x as f64, e.y as f64, e.w as f64, e.h as f64).holds(x, y));
-        there.min_by_key(|e| e.w as i64 * e.h as i64).cloned()
+        self.0.seen.read().unwrap().element_at(x, y)
     }
 
     fn hand<T>(&self, work: impl FnOnce(&mut Hand) -> Result<T, String>) -> Result<T, String> {
@@ -498,7 +551,7 @@ impl Kwin {
             return false;
         }
         let origin = (front.surface.0 as i32, front.surface.1 as i32);
-        let done = tokio::task::spawn_blocking(move || access::press(front.pid, &front.title, origin, &element)).await.unwrap_or(false);
+        let done = tokio::task::spawn_blocking(move || access::press(front.pid, &front.title, Some(origin), &element)).await.unwrap_or(false);
         if done {
             *self.0.pressed.lock().unwrap() = Some(place);
         }
@@ -594,14 +647,7 @@ impl Kwin {
             }
             return Ok(());
         }
-        let text = text.to_owned();
-        let lent = tokio::task::spawn_blocking(move || super::clipboard::lend(&text)).await.map_err(|e| e.to_string())??;
-        // KWin tells the program in front about it before the keys arrive.
-        tokio::time::sleep(Duration::from_millis(60)).await;
-        let pasted = self.hand(|h| h.paste(terminal, layout));
-        tokio::time::sleep(Duration::from_millis(400)).await;
-        let _ = tokio::task::spawn_blocking(move || lent.give_back()).await;
-        pasted
+        super::clipboard::pasting(text, async { self.hand(|h| h.paste(terminal, layout)) }).await
     }
 }
 
@@ -636,10 +682,10 @@ impl Link {
 }
 
 /// What KWin gives, as red, green and blue.
-struct Picture(image::RgbImage);
+pub struct Picture(image::RgbImage);
 
 impl Picture {
-    fn new(bytes: &[u8], width: usize, height: usize, stride: usize, format: usize) -> Result<Self, String> {
+    pub fn new(bytes: &[u8], width: usize, height: usize, stride: usize, format: usize) -> Result<Self, String> {
         if bytes.len() < stride * height {
             return Err("Ekran görüntüsü yarım geldi.".into());
         }
@@ -655,11 +701,15 @@ impl Picture {
                 rgb.extend(order.map(|i| p[i]));
             }
         }
-        image::RgbImage::from_raw(width as u32, height as u32, rgb).map(Self).ok_or_else(|| "Görüntü okunamadı.".into())
+        Self::of_rgb(width as u32, height as u32, rgb)
+    }
+
+    pub fn of_rgb(width: u32, height: u32, rgb: Vec<u8>) -> Result<Self, String> {
+        image::RgbImage::from_raw(width, height, rgb).map(Self).ok_or_else(|| "Görüntü okunamadı.".into())
     }
 
     /// In parts of the whole.
-    fn black_out(&mut self, x: f64, y: f64, w: f64, h: f64) {
+    pub fn black_out(&mut self, x: f64, y: f64, w: f64, h: f64) {
         let (width, height) = self.0.dimensions();
         let at = |part: f64, all: u32| (part * all as f64).clamp(0.0, all as f64) as u32;
         for py in at(y, height)..at(y + h, height) {
@@ -669,7 +719,7 @@ impl Picture {
         }
     }
 
-    fn encode(self, logical: (i32, i32, u32, u32)) -> Result<CapturedFrame, String> {
+    pub fn encode(self, logical: (i32, i32, u32, u32)) -> Result<CapturedFrame, String> {
         super::wayland::encode_rgb(image::DynamicImage::ImageRgb8(self.0), logical)
     }
 }
@@ -689,6 +739,51 @@ mod tests {
         assert_eq!(picture.0.get_pixel(1, 0).0, [24, 24, 28]);
         assert!(Picture::new(&[0; 4], 2, 2, 8, 6).is_err());
         assert!(Picture::new(&[0; 4], 1, 1, 4, 99).is_err());
+    }
+
+    #[test]
+    fn screens_are_counted_from_the_left_and_the_chosen_one_is_looked_at() {
+        let screen = |name: &str, x: f64, primary: bool| Screen { name: name.into(), frame: Frame(x, 0.0, 100.0, 100.0), primary };
+        let window = |id: &str, x: f64, focused: bool| Window {
+            id: id.into(), pid: -1, title: id.into(), kind: 0, app: id.into(), class: String::new(),
+            frame: Frame(x, 10.0, 50.0, 50.0), surface: Frame::default(), focused, shown: true, x11: false,
+        };
+        let all = Desktop {
+            windows: vec![window("mail", 110.0, true), window("notes", 210.0, false)],
+            screens: vec![screen("right", 200.0, false), screen("left", 0.0, false), screen("middle", 100.0, true)],
+            pointer: (0.0, 0.0),
+        };
+        assert_eq!(all.in_order().iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["left", "middle", "right"]);
+        assert_eq!(all.main_screen().unwrap().name, "middle");
+        let seen = |chosen: Option<&str>| all.looked_at(chosen).map(|(s, w)| (s.name.clone(), w.map(|w| w.id.clone()))).unwrap();
+        assert_eq!(seen(None), ("middle".into(), Some("mail".into())));
+        assert_eq!(seen(Some("right")), ("right".into(), Some("notes".into())));
+        assert_eq!(seen(Some("left")), ("left".into(), None));
+        // It may have been unplugged since.
+        assert_eq!(seen(Some("gone")).0, "middle");
+        let told = all.tell_screens(all.in_order()[2]);
+        assert!(told.contains("2: 100x100, ana · 3: 100x100, GÖRÜNTÜDEKİ") && told.contains("\"mail\" 2. ekranda"), "{told}");
+        assert!(!all.tell_screens(all.in_order()[1]).contains("Klavye"));
+        assert_eq!(Desktop { screens: vec![screen("only", 0.0, true)], ..all }.tell_screens(&screen("only", 0.0, true)), "");
+    }
+
+    /// The hand of the person in `tests/right-screen`, which reaches from one screen to the next.
+    #[test]
+    #[ignore]
+    fn pulls() {
+        let at = |name: &str| std::env::var(name).unwrap().split_once(',').map(|(x, y)| (x.parse::<f64>().unwrap(), y.parse::<f64>().unwrap())).unwrap();
+        let (from, to, hand) = (at("PULL_FROM"), at("PULL_TO"), Hand::new().unwrap());
+        let rest = || std::thread::sleep(Duration::from_millis(30));
+        hand.go(from.0, from.1).unwrap();
+        rest();
+        hand.button(272, true).unwrap();
+        for i in 1..=20 {
+            rest();
+            hand.go(from.0 + (to.0 - from.0) * i as f64 / 20.0, from.1 + (to.1 - from.1) * i as f64 / 20.0).unwrap();
+        }
+        rest();
+        hand.button(272, false).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
     }
 
     #[test]

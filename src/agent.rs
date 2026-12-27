@@ -125,6 +125,19 @@ pub fn skydive_tools() -> Vec<ToolDef> {
             parameters: json!({"type": "object", "properties": {}}),
         },
         ToolDef {
+            name: "use_screen",
+            description: "Only with more than one monitor: choose the one to work on. From then on the picture, the coordinates and the programs you open are on that monitor. Use it when the user names a monitor, or when what you need is on another one.",
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "number": {"type": "integer", "description": "Its number in the [Ekranlar] list, counted from the left"},
+                    "move_window": {"type": "boolean", "description": "Take the window in front along to that monitor"},
+                    "description": {"type": "string"}
+                },
+                "required": ["number"]
+            }),
+        },
+        ToolDef {
             name: "click",
             description: "Click at normalized screen coordinates (x: 0..1000, y: 0..1000).",
             parameters: json!({
@@ -252,7 +265,7 @@ pub fn skydive_tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "annotate",
-            description: "Draw a glowing Guide Mode highlight ring, arrow, and label on screen without clicking.",
+            description: "Draw a red ring with a label around something on the screen, without clicking. x and y are its middle, as in click; w and h its size.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -332,6 +345,7 @@ fn system_prompt(cfg: &Config, is_outside: bool) -> String {
         - Her istekle birlikte ekranın o anki görüntüsü gelir. Sohbet veya genel soruda ekrandan söz etme, araç çağırma; hemen yanıt ver.\n\
         - Koordinatlar her zaman 0..1000 arası normalize değerlerdir (0,0 sol üst, 1000,1000 sağ alt). Listedeki öğelerin koordinatı öğenin ortasıdır; varsa görüntüden tahmin etmek yerine onu kullan.\n\
         - Tıklama, yazma ve kaydırmadan sonra ekranın yeni görüntüsü kendiliğinden gelir. observe_screen yalnız beklemen gerektiğinde lazımdır.\n\
+        - Birden çok monitör varsa [Ekranlar] satırı onları soldan sağa sayar. Kullanıcı bir monitörü söylerse (sağdaki, soldaki, ana, ikinci) işe use_screen ile oraya geçerek başla ve işi orada bitir.\n\
         - Her aracın description alanına ne yaptığını kullanıcıya gösterilecek kısa bir cümleyle yaz.\n\
         - Sonucu görüntüde doğrulamadan bitti deme. {end}\n\
         - Bir adım iki kez sonuç vermezse başka yol dene; olmuyorsa nedenini söyle.\n\
@@ -416,7 +430,7 @@ fn kind_of_deed(call: &ToolCall) -> Option<Ask> {
 /// Why the person is asked first, and whether they may say yes aloud. `seen` is what the program itself says is there: a model
 /// may describe a button otherwise.
 pub fn is_risky(call: &ToolCall, cfg: &Config, seen: &dyn Fn(f64, f64) -> Option<String>) -> Option<(String, ByVoice)> {
-    if matches!(call.name.as_str(), "observe_screen" | "annotate" | "wait" | "ask_user" | "finish" | "move_mouse") {
+    if matches!(call.name.as_str(), "observe_screen" | "use_screen" | "annotate" | "wait" | "ask_user" | "finish" | "move_mouse") {
         return None;
     }
     // What runs is seen before it runs, whatever was chosen.
@@ -455,7 +469,7 @@ fn parts(call: &ToolCall) -> Vec<ToolCall> {
 }
 
 fn changes_screen(name: &str) -> bool {
-    matches!(name, "click" | "drag" | "scroll" | "type_text" | "press_keys" | "open_app" | "open_url" | "batch_actions" | "run_command" | "wait")
+    matches!(name, "use_screen" | "click" | "drag" | "scroll" | "type_text" | "press_keys" | "open_app" | "open_url" | "batch_actions" | "run_command" | "wait")
 }
 
 /// In the language of the interface.
@@ -468,6 +482,7 @@ fn call_summary(call: &ToolCall, cfg: &Config) -> String {
     }
     match call.name.as_str() {
         "observe_screen" => say("Ekranı inceliyor", "Looking at the screen"),
+        "use_screen" => say("Öteki monitöre geçiyor", "Going to the other monitor"),
         "click" => format!(
             "{} ({:.0}, {:.0})",
             say("Tıklıyor", "Clicking"),
@@ -608,10 +623,9 @@ impl AgentRuntime {
     async fn work(&mut self, prompt: String, audio_wav: Option<Vec<u8>>, cfg: Config) -> Result<(), Stopped> {
         self.paste = cfg.paste;
         self.pace = cfg.pace;
+        self.desktop.choose_no_screen();
         self.tell(AgentEvent::Thinking);
-        if let Some(kwin) = self.desktop.kwin() {
-            kwin.return_focus().await;
-        }
+        self.desktop.return_focus().await;
         let prompt = prompt.trim().to_owned();
         if audio_wav.is_none() && cfg.mode == AgentMode::Act {
             let said = prompt.clone();
@@ -787,9 +801,7 @@ impl AgentRuntime {
                         Word::Approve(_) => {}
                     }
                 };
-                if let Some(kwin) = self.desktop.kwin() {
-                    kwin.return_focus().await;
-                }
+                self.desktop.return_focus().await;
                 self.history.push(Message::tool_result(call.id, format!("Kullanıcının yanıtı: {answer}"), None));
                 self.tell(AgentEvent::Thinking);
                 continue;
@@ -874,6 +886,11 @@ impl AgentRuntime {
                 for step in steps {
                     let title = step.label();
                     self.tell(AgentEvent::Doing { title: title.clone(), dry: false });
+                    if let Some(work) = step.desktop_work().filter(|_| self.desktop.name() != "kwin") {
+                        self.desktop.window_work(work).await?;
+                        said.push(title);
+                        continue;
+                    }
                     let answer = tokio::task::spawn_blocking(move || step.run()).await.map_err(|e| e.to_string())??;
                     said.push(if answer == "İstek gönderildi." { title } else { answer });
                 }
@@ -890,16 +907,13 @@ impl AgentRuntime {
                 format!("{name} açıldı")
             }
             Job::Window { work, done } => {
-                self.kwin()?.window_work(work, json!({})).await?;
+                self.desktop.window_work(work).await?;
                 done.into()
             }
-            Job::CloseWindow => {
-                let kwin = self.kwin()?;
-                let desktop = kwin.desktop().await?;
-                let front = desktop.front().ok_or("Açık pencere yok.")?;
-                kwin.window_work("close", json!({"id": front.id})).await?;
-                format!("Kapatıldı: {}", front.title)
-            }
+            Job::CloseWindow => match self.desktop.window_work("close").await? {
+                title if title.is_empty() => "Pencere kapatıldı.".into(),
+                title => format!("Kapatıldı: {title}"),
+            },
             Job::Media { method, done } => {
                 crate::media::player(method).await?;
                 done.into()
@@ -907,10 +921,6 @@ impl AgentRuntime {
         };
         self.tell(AgentEvent::Done { summary: done.clone() });
         Ok(done)
-    }
-
-    fn kwin(&self) -> Result<&crate::desktop::kwin::Kwin, String> {
-        self.desktop.kwin().ok_or_else(|| "Bu komut yalnız KDE Plasma'da çalışır.".into())
     }
 
     /// Where a call is about to act. What the person is asked about is circled.
@@ -948,6 +958,7 @@ impl AgentRuntime {
                 self.tell(AgentEvent::Connected);
                 return Ok((words, Some(picture)));
             }
+            "use_screen" => self.desktop.use_screen(a["number"].as_u64().unwrap_or(0) as usize, a["move_window"].as_bool().unwrap_or(false)).await?,
             "click" => {
                 let (x, y) = point("x", "y")?;
                 let button = a["button"].as_str().unwrap_or("left");
@@ -985,15 +996,19 @@ impl AgentRuntime {
                 format!("Basıldı: {}", keys.join("+"))
             }
             "open_app" => {
+                let before = self.desktop.before_opening().await;
                 let (desktop, name) = (self.desktop.clone(), text("name"));
                 let done = tokio::task::spawn_blocking(move || desktop.open_app(&name)).await.map_err(|e| e.to_string())??;
                 // A program takes longer to appear than a button to react.
                 tokio::time::sleep(Duration::from_millis(600)).await;
+                self.desktop.bring_opened(before).await;
                 done
             }
             "open_url" => {
+                let before = self.desktop.before_opening().await;
                 let done = self.desktop.open_url(&text("url"))?;
                 tokio::time::sleep(Duration::from_millis(800)).await;
+                self.desktop.bring_opened(before).await;
                 done
             }
             "batch_actions" => {
@@ -1011,8 +1026,15 @@ impl AgentRuntime {
             "annotate" => {
                 let (x, y) = point("x", "y")?;
                 let (w, h) = (a["w"].as_f64().unwrap_or(100.0), a["h"].as_f64().unwrap_or(60.0));
-                let (from, to) = self.desktop.place(x, y).zip(self.desktop.place(x + w, y + h)).ok_or("Önce ekrana bakılmalı.")?;
-                let frame = Some(Frame(from.0, from.1, (to.0 - from.0).max(24.0), (to.1 - from.1).max(24.0)));
+                // As everywhere, the model gives the middle. What the program says is there knows its own size better.
+                let middle = self.desktop.place(x, y).ok_or("Önce ekrana bakılmalı.")?;
+                let frame = Some(match self.desktop.element_at(x, y) {
+                    Some(e) => Frame(e.x as f64 - 6.0, e.y as f64 - 6.0, e.w as f64 + 12.0, e.h as f64 + 12.0),
+                    None => {
+                        let (from, to) = self.desktop.place(0.0, 0.0).zip(self.desktop.place(w, h)).ok_or("Önce ekrana bakılmalı.")?;
+                        around(middle, (to.0 - from.0, to.1 - from.1))
+                    }
+                });
                 self.tell(AgentEvent::Mark(Some(Mark { frame, pointer: None, picture: "", label: Some(text("label")) })));
                 "Ekranda gösterildi.".into()
             }
@@ -1026,6 +1048,12 @@ impl AgentRuntime {
         };
         Ok((done, None))
     }
+}
+
+/// A ring of that size with this in its middle, never too small to be seen.
+fn around(middle: (f64, f64), size: (f64, f64)) -> Frame {
+    let (w, h) = (size.0.max(24.0), size.1.max(24.0));
+    Frame(middle.0 - w / 2.0, middle.1 - h / 2.0, w, h)
 }
 
 async fn run_command(command: &str) -> Result<String, String> {
@@ -1097,6 +1125,12 @@ mod tests {
 
     fn call(name: &str, arguments: serde_json::Value) -> ToolCall {
         ToolCall { id: "1".into(), name: name.into(), arguments }
+    }
+
+    #[test]
+    fn the_ring_has_the_point_in_its_middle() {
+        assert_eq!(around((500.0, 300.0), (100.0, 60.0)), Frame(450.0, 270.0, 100.0, 60.0));
+        assert_eq!(around((500.0, 300.0), (0.0, 0.0)), Frame(488.0, 288.0, 24.0, 24.0));
     }
 
     fn asks(mode: SafetyMode) -> Config {

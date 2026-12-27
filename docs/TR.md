@@ -4,13 +4,13 @@
 
 # Skydive Linux
 
-**Wayland üzerinde KDE Plasma için yerel sesli, hızlı masaüstü asistanı.**
+**Linux için yerel sesli, hızlı masaüstü asistanı: Plasma, GNOME, Xfce, Cinnamon, MATE, Sway ve ötekiler.**
 
 [![CI](https://github.com/omerdeb/skydive-linux/actions/workflows/test.yml/badge.svg)](https://github.com/omerdeb/skydive-linux/actions/workflows/test.yml)
 [![GitHub stars](https://img.shields.io/github/stars/omerdeb/skydive-linux?style=flat)](https://github.com/omerdeb/skydive-linux/stargazers)
 [![Lisans: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](../LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-native-orange.svg)](../Cargo.toml)
-[![KDE Plasma 6 Wayland](https://img.shields.io/badge/KDE%20Plasma%206-Wayland-1d99f3.svg)](../README.md)
+[![Wayland ve X11](https://img.shields.io/badge/Linux-Wayland%20%26%20X11-1d99f3.svg)](#hangi-masaüstlerinde-çalışır)
 [![Yerel Whisper GPU](https://img.shields.io/badge/Whisper-Vulkan%20GPU-16a34a.svg)](../README.md#build)
 
 Linux masaüstünüze ne yapacağını söyleyin ya da yazın. Skydive ekranın üstünde parlak bir bulut olarak durur, siz kapatana kadar dinler ve kendi siyah imleciyle basacağı yere gidip işi bitince geri döner. Fareniz yerinde kalır. [English](../README.md)
@@ -44,6 +44,7 @@ Sesli izle: [Türkçe 40 sn (16:9 · 1080p60)](demo-tr.mp4) · [English 40s (16:
 - **Karar sizde.** Gönderme, ödeme, kalıcı silme, çöp, kapatma, kopyalama, terminal/sistem ve şifre onaylarını tek tek seçebilirsiniz. Siz tıklayınca ya da bir tuşa basınca duraklar, bırakınca sürer; iki kez `Esc` (ya da kısayol) durdurur.
 - **Üç çalışma biçimi, hız ve talimatlar.** Yap, kırmızı el çizimiyle nereye basacağını göster ya da önizle. Ayarlar'dan işlem hızını (yavaş, dengeli, hızlı), açılış biçimini, yazma/yapıştırma tercihini, adım sınırını ve kalıcı talimatlarınızı seçebilirsiniz.
 - **Gerçek bulanık cam.** KDE Plasma'da KWin, durum etiketi, çubuk ve onay kartının arkasını gerçek olarak bulanıklaştırır.
+- **Birden çok monitör.** Ana monitörde açılır; bulutu başka monitöre çekerseniz orada kalır. “Sağdaki monitörde hallet” deyin, oraya geçer, gerekirse pencereyi de götürür. (GNOME'da paylaştığınız ekranda çalışır.)
 - **MCP.** `skydive-linux --mcp` aynı yetenekleri diğer yapay zekâ araçlarına açar.
 
 | Önce sorma | Nereye basacağını gösterme |
@@ -54,11 +55,28 @@ Sesli izle: [Türkçe 40 sn (16:9 · 1080p60)](demo-tr.mp4) · [English 40s (16:
 
 ## Kurulum
 
-Debian 13 ve üstünde, [son sürümden](https://github.com/omerdeb/skydive-linux/releases/latest) `.deb` paketini indir ve kaydettiğin klasörde şunu çalıştır:
+[Son sürümden](https://github.com/omerdeb/skydive-linux/releases/latest) sisteminize uygun dosyayı indirin ve kaydettiğiniz klasörde çalıştırın:
 
-```sh
-sudo apt install ./skydive-linux_0.4.0_amd64.deb
-```
+| Sistem | Komut |
+| --- | --- |
+| Debian 13, Ubuntu 24.04, Mint 22 ve üstü | `sudo apt install ./skydive-linux_0.5.0_amd64.deb` |
+| Fedora | `sudo dnf install ./skydive-linux-0.5.0-1.x86_64.rpm` |
+| Arch, Manjaro, EndeavourOS | [`PKGBUILD`](../packaging/arch/PKGBUILD) dosyasını boş bir klasöre koyup orada `makepkg -si` |
+| Ötekiler ya da root'suz kurulum | `tar xf skydive-linux-0.5.0-x86_64.tar.gz && ./skydive-linux-x86_64/install.sh` |
+
+64 bit Intel ya da AMD işlemci ve glibc 2.39 veya üstü gerekir. Eksik kitaplık varsa `install.sh` adını söyler.
+
+### Hangi masaüstlerinde çalışır
+
+| Masaüstü | Görme, tıklama, yazma | Kısayol |
+| --- | --- | --- |
+| KDE Plasma, Wayland | izin sormaz | kendiliğinden |
+| GNOME 46 ve üstü, Wayland | GNOME ekran paylaşımını sorar; **Uzaktan Etkileşime İzin Ver**'i de açın | 48 ve üstü bir kez sorar, öncekilerde klavye ayarlarınıza eklenir |
+| Sway | izin sormaz | çalıştığı sürece kendiliğinden |
+| labwc | izin sormaz; pencerelerin yerini bilemez | ayarlarınızda bir tuşa `skydive-linux --talk` verin |
+| X11'de Xfce, Cinnamon, MATE, Openbox, i3 ve ötekiler | izin sormaz | kendiliğinden |
+
+Her satır sanal ekranlı, yalıtılmış oturumlarda baştan sona denendi. Hyprland desteği yazıldı ama denenmedi; COSMIC, Budgie ve LXQt hiç denenmedi. Panelin arkasındaki bulanıklık yalnız KDE'de var. Sorun olursa `skydive-linux --doctor` ne bulduğunu söyler.
 
 Menüden **Skydive Linux**'u açın. İlk açılışta Ayarlar gelir: **ChatGPT ile devam et** deyip anahtarsız, kendi planınızla kullanın ya da başka bir sağlayıcının anahtarını yapıştırın. İkisi de sistem anahtarlığında saklanır.
 

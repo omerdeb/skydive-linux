@@ -279,12 +279,12 @@ const PAGES = {
     notice('microphone'),
     heading(t('Bilgisayar', 'Computer')),
     group(
-      row(t('Ekran ve girdi', 'Screen and input'), {kwin: 'KDE Plasma', x11: 'X11'}[s.way] ?? t('Masaüstü portalı', 'Desktop portal'), s.connected ? status(true, t('Bağlı', 'Connected')) : push(t('Bağlan', 'Connect'), () => say('connect'))),
+      row(t('Ekran ve girdi', 'Screen and input'), {kwin: 'KDE Plasma', x11: 'X11', wlr: 'Wayland (wlroots)'}[s.way] ?? t('Masaüstü portalı', 'Desktop portal'), s.connected ? status(true, t('Bağlı', 'Connected')) : push(t('Bağlan', 'Connect'), () => say('connect'))),
       row(t('Sizi fark etme', 'Noticing you'), t('Fareye ya da klavyeye dokununca duraklaması için', 'So that it pauses when you touch the mouse or the keyboard'),
         status(s.sees_person, s.sees_person ? t('Açık', 'On') : t('Yalnız Esc durdurur', 'Only Esc stops it'))),
     ),
     s.sees_person ? null : note(t('Açmak için kullanıcınızın /dev/input okuyabilmesi gerekir (input grubu).', 'To turn it on, your user must be able to read /dev/input (the input group).')),
-    ['kwin', 'x11'].includes(s.way) ? null : el('div', {className: 'row', style: 'padding:12px 0 0;justify-content:flex-end'}, push(t('İzni sıfırla', 'Reset the permission'), () => say('reset'))),
+    s.way !== 'portal' ? null : el('div', {className: 'row', style: 'padding:12px 0 0;justify-content:flex-end'}, push(t('İzni sıfırla', 'Reset the permission'), () => say('reset'))),
   ],
   privacy: () => [
     about(t('İsteğiniz ve ekran görüntüsü yalnız siz bir şey istediğinizde seçtiğiniz sağlayıcıya gider. Şifre alanları karartılır. Anahtarınız sistem anahtarlığında durur.',

@@ -1,31 +1,14 @@
 #!/bin/sh
+# Debian 13, Ubuntu 24.04, Mint 22 and newer. tools/build-deb [PROGRAM]
 set -eu
 cd "$(dirname "$0")/.."
-# Built apart from target/release, so that the paths of whoever builds it do not end up in the package.
-export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$PWD=skydive-linux"
-cargo build --release --target-dir target/package -j "${JOBS:-3}"
-bin=target/package/release/skydive-linux
-if grep -aqF "$HOME/" "$bin"; then echo "$bin still names $HOME" >&2; exit 1; fi
-export SKYDIVE_LINUX_RUNTIME="$PWD/.runtime"
-"$bin" --doctor
-version=$("$bin" --version)
-arch=$(dpkg --print-architecture)
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-1782864000}
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-dst="$stage/usr/lib/skydive-linux"
-doc="$stage/usr/share/doc/skydive-linux"
-mkdir -p "$stage/DEBIAN" "$stage/usr/bin" "$dst/assets" "$dst/.runtime" "$doc/licenses" dist
-install -m644 assets/icon.png "$dst/assets/"
-install -m755 "$bin" "$dst/skydive-linux"
-ln -s ../lib/skydive-linux/skydive-linux "$stage/usr/bin/skydive-linux"
-echo "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2  .runtime/ggml-large-v3-turbo-q5_0.bin" | sha256sum -c -
-install -m644 .runtime/ggml-large-v3-turbo-q5_0.bin "$dst/.runtime/"
-install -Dm644 assets/skydive-linux.desktop "$stage/usr/share/applications/skydive-linux.desktop"
-install -Dm644 assets/icon.png "$stage/usr/share/icons/hicolor/512x512/apps/skydive-linux.png"
-install -m644 LICENSE NOTICE README.md "$doc/"
-install -Dm644 docs/TR.md "$doc/docs/TR.md"
-install -m644 licenses/* "$doc/licenses/"
-cat NOTICE LICENSE licenses/*.txt > "$doc/copyright"
+version=$(tools/stage "$stage" "$@")
+arch=$(dpkg --print-architecture)
+mkdir -p "$stage/DEBIAN" dist
+cat NOTICE LICENSE licenses/*.txt > "$stage/usr/share/doc/skydive-linux/copyright"
 cat > "$stage/DEBIAN/control" <<END
 Package: skydive-linux
 Version: $version
@@ -35,13 +18,13 @@ Section: utils
 Priority: optional
 Installed-Size: $(du -sk "$stage/usr" | cut -f1)
 Depends: libgtk-3-0t64, libgtk-layer-shell0, libwebkit2gtk-4.1-0, libatspi2.0-0t64, at-spi2-core, librsvg2-common, libxkbcommon0, pulseaudio-utils, libstdc++6, libgomp1, libc6 (>= 2.38), libvulkan1, libwayland-client0
-Recommends: gstreamer1.0-pipewire, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-tools, wl-clipboard, speech-dispatcher, speech-dispatcher-espeak-ng, qdbus-qt6, xdotool
+Recommends: gstreamer1.0-pipewire, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-tools, speech-dispatcher, speech-dispatcher-espeak-ng
 Description: tell your desktop what to do, by voice or by typing
  Skydive sees the screen, clicks, types and answers. Speech is written down
  on this computer with Whisper, simple commands need no model, and it asks
- before it does what cannot be taken back. Made for KDE Plasma on Wayland.
+ before it does what cannot be taken back. For Plasma, GNOME, Xfce, Cinnamon,
+ MATE, Sway and other desktops, on Wayland and X11.
 END
-find "$stage" -type d -exec chmod 755 {} +
-find "$stage" -exec touch --no-dereference --date="@${SOURCE_DATE_EPOCH:-1782864000}" {} +
-export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-1782864000}
+chmod 755 "$stage/DEBIAN"
+find "$stage" -exec touch --no-dereference --date="@$SOURCE_DATE_EPOCH" {} +
 dpkg-deb -Zgzip -z1 --root-owner-group --build "$stage" "dist/skydive-linux_${version}_$arch.deb"
