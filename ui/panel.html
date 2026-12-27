@@ -167,6 +167,9 @@ function place() {
   say('places', {places, mark: shown(mark)});
 }
 
+// The window gets its size only when it is shown, and all of this is measured from its middle.
+addEventListener('resize', place);
+
 window.level = value => { $('cloud').style.transform = `scale(${1 + .2 * Math.min(1, Math.max(0, value))})`; };
 window.focusBar = () => { entry.value = ''; bar.classList.remove('written'); entry.focus(); };
 

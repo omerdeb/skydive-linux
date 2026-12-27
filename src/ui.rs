@@ -588,7 +588,8 @@ impl App {
         self.view.grab_focus();
         run_script(&self.view, "focusBar", &json!(null));
         self.after("keyboard", 250, |app| {
-            if app.model.borrow().bar {
+            // Sway and its kind would give the keyboard to the window behind at once.
+            if app.model.borrow().bar && app.desktop.name() != "wlr" {
                 shell::set_keyboard(&app.window, Keyboard::OnDemand);
             }
         });
