@@ -48,6 +48,7 @@ impl Overlay {
         window.set_focus_on_map(false);
         shell::prepare(&window, c"skydive-linux-marks", Place::Whole);
         let let_through = |w: &gtk::Window| w.input_shape_combine_region(Some(&cairo::Region::create()));
+        let_through(&window);
         window.connect_realize(let_through);
         window.connect_size_allocate(move |w, _| let_through(w));
         let inner = Rc::new(Inner {

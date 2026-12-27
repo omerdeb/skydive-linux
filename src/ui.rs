@@ -282,6 +282,11 @@ pub fn open(gtk_app: &gtk::Application, demo: bool) {
     window.set_title("Skydive Linux");
     window.set_size_request(PANEL.0, PANEL.1);
     shell::prepare(&window, c"skydive-linux", Place::Top);
+    if !shell::is_layered() {
+        // It is as large as an answer may get. Until the page has said what of it is used, it must not stand under the mouse: where the
+        // keyboard follows the mouse, it would go back to the window behind when this one shrinks.
+        window.input_shape_combine_region(Some(&cairo::Region::create()));
+    }
     let (view, messages) = page(&include_str!("../ui/panel.html").replace("@CLOUD@", &glib::base64_encode(include_bytes!("../assets/cloud.png"))).replace("@DART@", &glib::base64_encode(include_bytes!("../assets/dart.png"))));
     window.add(&view);
     view.show();

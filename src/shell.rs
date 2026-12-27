@@ -182,8 +182,19 @@ pub fn set_keyboard(window: &gtk::Window, keyboard: Keyboard) {
     match library() {
         Some(library) => unsafe { library.call::<unsafe extern "C" fn(Window, i32)>("gtk_layer_set_keyboard_mode", |f| f(raw(window), keyboard as i32)) },
         None => {
+            if !matches!(keyboard, Keyboard::None) && !window.accepts_focus() && window.is_visible() {
+                // Until now the window manager did not know of it; it is told when it is shown again.
+                window.hide();
+            }
             window.set_accept_focus(!matches!(keyboard, Keyboard::None));
             window.set_focus_on_map(!matches!(keyboard, Keyboard::None));
+            // Without the keyboard it is none of the window manager's business, like a tip or a notification: it stays above, a tiling
+            // one does not move the others for it, and GNOME does not put its own question behind the window in front. From when it
+            // is next shown.
+            window.realize();
+            if let Some(own) = window.window().filter(|w| w.display().backend().is_x11()) {
+                own.set_override_redirect(matches!(keyboard, Keyboard::None));
+            }
         }
     }
 }
