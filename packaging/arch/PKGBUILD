@@ -1,0 +1,28 @@
+# Arch, Manjaro, EndeavourOS, CachyOS. From the published release:
+#   makepkg -si
+# From a file of tools/build-tar in this folder: SKYDIVE_LOCAL=1 makepkg -si
+pkgname=skydive-linux-bin
+pkgver=0.5.0
+pkgrel=1
+pkgdesc='Tell your desktop what to do, by voice or by typing'
+arch=(x86_64)
+url='https://github.com/omerdeb/skydive-linux'
+license=(Apache-2.0)
+depends=(gtk3 gtk-layer-shell webkit2gtk-4.1 at-spi2-core librsvg libxkbcommon libpulse vulkan-icd-loader wayland gcc-libs)
+optdepends=('gst-plugin-pipewire: seeing the screen on GNOME'
+            'gst-plugins-good: seeing the screen on GNOME'
+            'speech-dispatcher: answers by voice')
+provides=(skydive-linux)
+conflicts=(skydive-linux)
+options=(!strip !debug)
+_file=skydive-linux-$pkgver-x86_64.tar.gz
+if [[ -n ${SKYDIVE_LOCAL:-} ]]; then source=("$_file"); else source=("$url/releases/download/v$pkgver/$_file"); fi
+# Of the release; `updpkgsums` writes it.
+sha256sums=(SKIP)
+PKGEXT=.pkg.tar.zst
+COMPRESSZST=(zstd -c -T0 -1 -)
+
+package() {
+  cp -a skydive-linux-x86_64/usr "$pkgdir/"
+  install -Dm644 "$pkgdir/usr/share/doc/skydive-linux/NOTICE" "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
+}

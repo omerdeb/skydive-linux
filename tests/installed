@@ -1,0 +1,32 @@
+#!/bin/sh
+# In a fresh system, as root: installs the package from dist/ with the package manager of the system, and asks the program about itself.
+#   tests/installed DIST
+set -eu
+dist=$1
+. /etc/os-release
+case " $ID ${ID_LIKE:-} " in
+*" debian "*|*" ubuntu "*)
+  apt-get update -qq
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$dist"/*.deb > /tmp/log 2>&1 || { tail -30 /tmp/log; exit 1; } ;;
+*" fedora "*)
+  dnf install -y --setopt=install_weak_deps=False "$dist"/*.rpm > /tmp/log 2>&1 || { tail -30 /tmp/log; exit 1; } ;;
+*" suse "*|*" opensuse "*)
+  zypper -n --no-gpg-checks install --no-recommends --allow-unsigned-rpm "$dist"/*.rpm > /tmp/log 2>&1 || { tail -30 /tmp/log; exit 1; } ;;
+*" arch "*)
+  pacman -Syu --noconfirm --needed base-devel > /tmp/log 2>&1
+  id builder > /dev/null 2>&1 || useradd -m builder
+  mkdir -p /tmp/package && cp "$dist"/*.tar.gz "$(dirname "$0")/../packaging/arch/PKGBUILD" /tmp/package/ && chown -R builder /tmp/package
+  # As makepkg -si does, whose last step asks for a password.
+  pacman -S --noconfirm --needed --asdeps $(su builder -c 'cd /tmp/package && SKYDIVE_LOCAL=1 makepkg --printsrcinfo' | awk '$1 == "depends" {print $3}') >> /tmp/log 2>&1
+  su builder -c 'cd /tmp/package && SKYDIVE_LOCAL=1 makepkg -f' >> /tmp/log 2>&1 || { tail -30 /tmp/log; exit 1; }
+  pacman -U --noconfirm /tmp/package/*.pkg.tar.zst >> /tmp/log 2>&1 || { tail -30 /tmp/log; exit 1; } ;;
+*) echo "No package for $ID" >&2; exit 1 ;;
+esac
+program=/usr/lib/skydive-linux/skydive-linux
+missing=$(ldd "$program" | grep 'not found' || true)
+[ -z "$missing" ] || { echo "$missing"; exit 1; }
+skydive-linux --version
+skydive-linux --doctor > /tmp/doctor
+cat /tmp/doctor
+for has in whisper_model layer_shell parec; do grep -q "\"$has\": true" /tmp/doctor || { echo "FAIL  $has"; exit 1; }; done
+echo "ok    installed on $PRETTY_NAME"

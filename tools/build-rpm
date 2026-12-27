@@ -1,0 +1,11 @@
+#!/bin/sh
+# Fedora, openSUSE and others with RPM. tools/build-rpm [PROGRAM]
+set -eu
+cd "$(dirname "$0")/.."
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+version=$(tools/stage "$stage/root" "$@")
+mkdir -p dist
+rpmbuild -bb --quiet --define "_topdir $stage/top" --define "_rpmdir $PWD/dist" --define "_build_name_fmt %%{NAME}-%%{VERSION}-%%{RELEASE}.%%{ARCH}.rpm" \
+  --define "staged $stage/root" --define "wanted $version" packaging/skydive-linux.spec
+ls "$PWD/dist/skydive-linux-$version"-*.rpm

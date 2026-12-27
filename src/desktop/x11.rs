@@ -495,7 +495,7 @@ mod tests {
     #[test]
     fn letters_of_two_layouts() {
         // The key 24 is q, and @ with AltGr; 25 is ş on the second layout; 50 and 108 are Shift and AltGr.
-        let mut symbols = vec![0; 6 * 100];
+        let mut symbols = vec![0; 6 * 248];
         let mut set = |key: usize, row: [u32; 6]| symbols[(key - 8) * 6..(key - 7) * 6].copy_from_slice(&row);
         set(24, [0x71, 0x51, 0x71, 0x51, 0x40, 0]);
         set(25, [0x3b, 0x3a, 0x1ba, 0x1aa, 0, 0]);

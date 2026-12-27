@@ -1,0 +1,12 @@
+#!/bin/sh
+# For every other system, and what the Arch package is made from. tools/build-tar [PROGRAM]
+set -eu
+cd "$(dirname "$0")/.."
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+name=skydive-linux-x86_64
+version=$(tools/stage "$stage/$name" "$@")
+install -m755 packaging/install.sh "$stage/$name/install.sh"
+mkdir -p dist
+tar -C "$stage" --owner=0 --group=0 --sort=name -cf - "$name" | gzip -n1 > "dist/skydive-linux-$version-x86_64.tar.gz"
+ls "$PWD/dist/skydive-linux-$version-x86_64.tar.gz"

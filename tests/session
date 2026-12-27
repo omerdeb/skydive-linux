@@ -1,6 +1,6 @@
 #!/bin/sh
 # Starts a private desktop, with nothing of the person's, and runs a command in it.
-#   tests/session xfwm4|marco|metacity|openbox|i3|muffin|kwin_x11|sway|labwc COMMAND...
+#   tests/session xfwm4|marco|metacity|openbox|i3|muffin|kwin_x11|sway|labwc|kwin_wayland COMMAND...
 set -eu
 kind=$1; shift
 dir=$(mktemp -d)
@@ -23,6 +23,16 @@ for i in $(seq 100); do socket=$(cd "$XDG_RUNTIME_DIR" && ls -d wayland-* 2>/dev
 [ -n "$socket" ] || { cat "$XDG_RUNTIME_DIR/log"; exit 1; }
 export WAYLAND_DISPLAY="$socket"
 if [ "$SESSION_KIND" = sway ]; then SWAYSOCK=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*); export SWAYSOCK; fi
+END
+  ;;
+kwin_wayland)
+  cat > "$inner" <<'END'
+# KWin gives the mouse and the screen to installed programs only; here it gives them to all.
+export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=KDE KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1
+kwin_wayland --virtual --no-lockscreen --no-global-shortcuts --width 1280 --height 800 --socket wayland-test > "$XDG_RUNTIME_DIR/log" 2>&1 &
+desktop=$!
+for i in $(seq 100); do [ -S "$XDG_RUNTIME_DIR/wayland-test" ] && break; sleep 0.1; done
+export WAYLAND_DISPLAY=wayland-test
 END
   ;;
 *)
