@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Contributing & Star Requirement
+    url: https://github.com/omerdeb/skydive-linux/blob/main/CONTRIBUTING.md#before-you-contribute-star-requirement
+    about: Contributors must star this repository before claiming issues or opening pull requests.
+  - name: Security Policy
+    url: https://github.com/omerdeb/skydive-linux/blob/main/SECURITY.md
+    about: Read our privacy model and how to report security issues privately.

@@ -1,0 +1,85 @@
+# Contributing to Skydive Linux
+
+Thank you for contributing to Skydive Linux. All pull requests target the `main` branch.
+
+## Before You Contribute (Star Requirement)
+
+Before requesting assignment on an issue or opening a pull request, please **star this repository** on GitHub.
+
+- **Claiming an issue:** Issue claims are verified against repository stargazers before assignment. Star the repo first, then leave a short comment on the issue explaining your approach.
+- **Pull requests:** External pull requests are automatically checked by [`.github/workflows/star-check.yml`](.github/workflows/star-check.yml) (`star-check`). Once you star the repository, the check flips to green automatically.
+
+## Your First PR in 5 Minutes (Headless `cargo test` — No KDE/GPU Needed)
+
+Most [`good first issue`](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) tasks test or improve pure Rust logic (command parsing, key mapping, audio ducking heuristics, secret redaction, MCP JSON-RPC, config handling, or packaging/docs) and run **100% headless** — you do **not** need KDE Plasma, a Wayland compositor, X11, or a Vulkan GPU.
+
+1. **Star this repository** on GitHub (`star-check` verifies external PRs automatically).
+2. **Pick an unassigned [`good first issue`](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)** (check assignees and comments first) and post a 1–2 sentence comment outlining your plan.
+3. **Prepare the build environment once** (Debian/Ubuntu example; see [`.github/workflows/test.yml`](.github/workflows/test.yml) for the exact CI dependencies):
+
+   ```sh
+   sudo apt install build-essential cmake ninja-build pkg-config git curl glslc \
+     libvulkan-dev libgtk-3-dev libwebkit2gtk-4.1-dev libatspi2.0-dev \
+     libxkbcommon0 libgtk-layer-shell0 libwayland-dev desktop-file-utils
+   ./tools/setup-voice
+   ```
+
+   `build.rs` links against the static `whisper.cpp` libraries built into `build/whisper/` by `./tools/setup-voice`. You do not need a GPU or desktop session to compile and run the unit test suite.
+4. **Run headless unit tests locally:**
+
+   ```sh
+   # Run all headless unit tests (skips the #[ignore] graphical desktop integration test)
+   cargo test --locked
+
+   # Or run tests for a single module
+   cargo test --bin skydive-linux hearing::tests
+   ```
+
+5. **Open a focused PR targeting `main`** and include `Fixes #<number>` in the description.
+
+### Running the Graphical AT-SPI Integration Test (Optional)
+
+The integration test in `tests/desktop.rs` is marked `#[ignore]` and runs in an isolated `Xvfb` + `dbus-run-session` environment in CI:
+
+```sh
+env GDK_BACKEND=x11 XDG_SESSION_TYPE=x11 SKYDIVE_ISOLATED=1 \
+  xvfb-run -a dbus-run-session -- cargo test --locked --release --test desktop -- --ignored
+```
+
+## Repository Architecture
+
+Skydive Linux is a native Rust binary crate (`Cargo.toml` / `src/main.rs`) paired with lightweight WebKitGTK UI pages (`ui/`) and shell packaging scripts (`tools/`):
+
+- **Core assistant & CLI (`src/`):**
+  - `src/main.rs`: Entry point and CLI flags (`--mcp`, `--doctor`, `--plan`, `--wav`, `--demo`, `--settings`, `--version`).
+  - `src/agent.rs`: Observe → act → observe loop, per-category approval rules, pace, and persistent instructions.
+  - `src/fast.rs` & `src/commands.rs`: Instant local command planner (apps, sites, search, media, window management, arithmetic) that executes without calling an LLM.
+  - `src/config.rs` & `src/secrets.rs`: TOML config loading/saving, provider presets, model capability detection, and Secret Service keyring access.
+  - `src/redact.rs`: Redacts API keys, Bearer tokens, and URL credentials from logs/errors.
+  - `src/llm.rs`, `src/chatgpt.rs`, `src/outside.rs`: OpenAI/Anthropic/OpenRouter/Google/Ollama clients, ChatGPT plan auth, and external ACP/MCP plan runners (Claude Code, Copilot, OpenCode, etc.).
+  - `src/access.rs`, `src/at.rs`, `src/person.rs`, `src/theme.rs`: AT-SPI accessibility clicks/text entry, human input pause detection (`/dev/input`), and freedesktop portal theme watching.
+  - `src/ui.rs`, `src/shell.rs`, `src/overlay.rs`, `src/tray.rs`: GTK layer-shell positioning, KWin background blur, pointer/highlight overlay, tray icon, and WebKitGTK bridge (`ui/`).
+- **Desktop backends (`src/desktop/`):**
+  - `src/desktop/mod.rs`: `DesktopController` facade selecting KWin, Wayland portal, or X11.
+  - `src/desktop/kwin.rs`, `src/desktop/kwin.js`, `src/desktop/wayland.rs`, `src/desktop/x11.rs`, `src/desktop/hand.rs`, `src/desktop/clipboard.rs`: Compositor screenshot and input backends.
+  - `src/desktop/keys.rs`, `src/desktop/keymap.rs`, `src/desktop/shortcuts.rs`: Evdev keycodes, X11 keysyms, xkbcommon layout stroke lookup, and Qt/KGlobalAccel shortcut parsing.
+- **Voice & audio (`src/voice.rs`, `src/hearing.rs`, `src/tts.rs`, `src/sound.rs`):**
+  - `src/voice.rs` & `src/ffi.rs`: Local `whisper.cpp` Vulkan/CPU FFI, 80 Hz high-pass filter, silence trimming, PCM normalization, and WAV encoding/decoding.
+  - `src/hearing.rs`: Fuzzy wake-word matching (`after_name`), spoken stop/confirm/cancel recognition (`said`), and Whisper hallucination filtering (`is_noise`).
+  - `src/sound.rs`: Speaker-aware audio ducking via `pactl` JSON (ignores headsets, muted/suspended sinks, and dummy speech-dispatcher streams).
+  - `src/tts.rs`: Non-blocking Piper ONNX / `spd-say` speech output.
+- **MCP server (`src/mcp.rs`):**
+  - Minimal stdio JSON-RPC 2.0 server (`skydive-linux --mcp`) exposing `observe_screen`, `desktop_act`, `task_status`, and `stop_task`.
+- **Tests, tools & docs:**
+  - `tests/desktop.rs`: Isolated Xvfb/AT-SPI integration fixture.
+  - `tools/`: Voice setup (`setup-voice`), user install (`install-user`), `.deb` packaging (`build-deb`), and asset generators.
+  - `docs/`: Documentation, localized README (`docs/TR.md`), and demo media.
+
+## Pull Request Standards
+
+- **Star requirement:** External pull requests must come from an account that has starred this repository ([`.github/workflows/star-check.yml`](.github/workflows/star-check.yml)).
+- **Target branch:** Open all pull requests against `main`.
+- **Single focused topic:** Keep each PR scoped to one bug fix, test suite, feature, or documentation improvement.
+- **Tests required:** Add or update headless unit tests in `src/` for behavioral changes and confirm `cargo test --locked` passes.
+- **Commit style:** Use clear conventional prefixes (`fix:`, `feat:`, `test:`, `docs:`, `chore:`) and reference the issue (`Fixes #123`).
+- **Privacy & security:** Never include personal paths, tokens, or screenshots with credentials. Do not disclose security vulnerabilities in public issues or PRs — follow [`SECURITY.md`](SECURITY.md).
