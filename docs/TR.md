@@ -1,4 +1,4 @@
-![Cam bir dock üzerinde Skydive Linux](hero.png)
+[![Skydive Linux’a iniyor: penguen, Skydive bulutundan bir paraşütle iniyor. Tıklayınca film açılır](demo-preview-tr.webp)](demo-tr.mp4)
 
 <div align="center">
 
@@ -8,20 +8,33 @@
 
 [![CI](https://github.com/omerdeb/skydive-linux/actions/workflows/test.yml/badge.svg)](https://github.com/omerdeb/skydive-linux/actions/workflows/test.yml)
 [![GitHub stars](https://img.shields.io/github/stars/omerdeb/skydive-linux?style=flat)](https://github.com/omerdeb/skydive-linux/stargazers)
+[![İndirme](https://img.shields.io/github/downloads/omerdeb/skydive-linux/total?label=indirme&color=16a34a)](https://github.com/omerdeb/skydive-linux/releases)
 [![Lisans: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](../LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-native-orange.svg)](../Cargo.toml)
-[![Wayland ve X11](https://img.shields.io/badge/Linux-Wayland%20%26%20X11-1d99f3.svg)](#hangi-masaüstlerinde-çalışır)
+[![KDE, GNOME, Xfce, Cinnamon, MATE, Sway](https://img.shields.io/badge/Masa%C3%BCst%C3%BC-KDE%20%C2%B7%20GNOME%20%C2%B7%20Xfce%20%C2%B7%20Cinnamon%20%C2%B7%20MATE%20%C2%B7%20Sway-1d99f3.svg)](#hangi-masaüstlerinde-çalışır)
 [![Yerel Whisper GPU](https://img.shields.io/badge/Whisper-Vulkan%20GPU-16a34a.svg)](../README.md#build)
 
 Linux masaüstünüze ne yapacağını söyleyin ya da yazın. Skydive ekranın üstünde parlak bir bulut olarak durur, siz kapatana kadar dinler ve kendi siyah imleciyle basacağı yere gidip işi bitince geri döner. Fareniz yerinde kalır. [English](../README.md)
 
-[![Skydive Linux 40 sn sesli tanıtım filmi](demo-preview.webp)](demo-tr.mp4)
-
-Sesli izle: [Türkçe 40 sn (16:9 · 1080p60)](demo-tr.mp4) · [English 40s (16:9 · 1080p60)](demo.mp4) · [Dikey (9:16)](demo-vertical.mp4)
+Filmi sesli izleyin: [Türkçe](demo-tr.mp4) · [English](demo.mp4) (40 saniye)
 
 </div>
 
-![Skydive kendi imleciyle hesap makinesinin tuşuna basarken](bar.png)
+![KDE Plasma'da Skydive, ikinci el araba sayfasında en yüksek fiyatı kendi imleciyle yazarken](bar.png)
+
+## Neler isteyebilirsiniz
+
+- "Bir milyonu geçmeyen temiz bir araba bul, satıcıya yaz."
+- "Pasaportumu ve şarj aletini valiz listesine ekle."
+- "Tatil klasörümü aç, pencereyi sol yarıya koy."
+- "Müziği kıs, hava durumunu aç."
+- "Duvar kâğıdını nereden değiştiriyorum? Göster."
+
+Öteki masaüstlerinde:
+
+| GNOME | Xfce | Cinnamon |
+| --- | --- | --- |
+| ![GNOME'da mektuba yazarken](gnome.png) | ![Xfce'de istek çubuğu](xfce.png) | ![Cinnamon'da klasör açarken](cinnamon.png) |
 
 ## Neden Skydive Linux?
 
@@ -30,9 +43,9 @@ Sesli izle: [Türkçe 40 sn (16:9 · 1080p60)](demo-tr.mp4) · [English 40s (16:
 | **Ses tanıma** | Vulkan GPU'da yerel Whisper `large-v3-turbo`; kulaklık ve dummy ses akışlarını yok sayar | Yalnız bulut ses API'si ya da yalnız metin |
 | **Fare kontrolü** | Önce AT-SPI ile farenize dokunmadan tıklar; yalnız gerektiğinde imleci ödünç alır; siz dokununca duraklar | Fiziksel imlecinizi ele geçirir |
 | **Görünüm ve bulanıklık** | GTK layer-shell + gerçek KWin bulanıklığı (`org_kde_kwin_blur_manager`) + bulut ve imleç | Electron kaplamaları ya da terminal pencereleri |
-| **Hız ve yerel komutlar** | Hızlı KWin `FakeInput` eylemleri; uygulama, site, medya, ses, pencere ve hesap işleri modelsiz anında | Her komutu yavaş model döngüsünden geçirir |
+| **Hız ve yerel komutlar** | Her masaüstünde yerli giriş (KWin, wlroots, X11, portal); uygulama, site, medya, ses, pencere ve hesap işleri modelsiz anında | Her komutu yavaş model döngüsünden geçirir |
 | **Sağlayıcılar** | Kendi API anahtarınız (OpenRouter, OpenAI, Anthropic, Google, Ollama, özel) ya da mevcut aboneliğiniz (ChatGPT, Claude Code, Copilot, Kimi, Grok, Mistral, Qwen, OpenCode) | Tek satıcıya ya da yalnız API faturalamasına kilitli |
-| **Gizlilik ve lisans** | Şifre alanları karartılır; ses GPU'nuzdan çıkmaz; konuşma yalnız bellekte tutulur; Apache-2.0 | Kapalı kaynak ya da yoğun telemetri |
+| **Gizlilik ve lisans** | Şifre alanları karartılır; siz seçmedikçe sesiniz bilgisayardan çıkmaz; konuşma yalnız bellekte tutulur; Apache-2.0 | Kapalı kaynak ya da yoğun telemetri |
 
 ## Neler yapar
 
@@ -40,7 +53,7 @@ Sesli izle: [Türkçe 40 sn (16:9 · 1080p60)](demo-tr.mp4) · [English 40s (16:
 - **Basit işler anında.** Uygulama ve site açma, arama, medya tuşları, ses, pencere işleri ve hesaplama için model de anahtar da gerekmez.
 - **Gerisi seçtiğiniz modelle.** OpenRouter, OpenAI, Anthropic, Google, Ollama, uyumlu herhangi bir adres ya da mevcut aboneliğiniz.
 - **Sesiniz bilgisayarda kalır.** Whisper `large-v3-turbo` ekran kartında çalışır. Konuşunca yüklenir, beş dakika boş kalınca bırakılır (isterseniz hep hazır tutulur). Siz konuşurken hoparlör sesi kısılır, sonra geri açılır; kulaklık ve dummy akışları takip dinlemesinde yok sayılır.
-- **Fareniz sizde kalır.** Düğmelere ve boş metin kutularına erişilebilirlik (AT-SPI) üzerinden fareye dokunmadan basar. Yalnız fareyle olabilen yerlerde imleci hızlı KWin eylemleriyle kısaca ödünç alıp geri bırakır.
+- **Fareniz sizde kalır.** Düğmelere ve boş metin kutularına erişilebilirlik (AT-SPI) üzerinden fareye dokunmadan basar. Yalnız fareyle olabilen yerlerde imleci kısaca ödünç alıp geri bırakır. (GNOME imlecin yerini söylemediği için orada geri koyamaz.)
 - **Karar sizde.** Gönderme, ödeme, kalıcı silme, çöp, kapatma, kopyalama, terminal/sistem ve şifre onaylarını tek tek seçebilirsiniz. Siz tıklayınca ya da bir tuşa basınca duraklar, bırakınca sürer; iki kez `Esc` (ya da kısayol) durdurur.
 - **Üç çalışma biçimi, hız ve talimatlar.** Yap, kırmızı el çizimiyle nereye basacağını göster ya da önizle. Ayarlar'dan işlem hızını (yavaş, dengeli, hızlı), açılış biçimini, yazma/yapıştırma tercihini, adım sınırını ve kalıcı talimatlarınızı seçebilirsiniz.
 - **Gerçek bulanık cam.** KDE Plasma'da KWin, durum etiketi, çubuk ve onay kartının arkasını gerçek olarak bulanıklaştırır.
@@ -49,9 +62,9 @@ Sesli izle: [Türkçe 40 sn (16:9 · 1080p60)](demo-tr.mp4) · [English 40s (16:
 
 | Önce sorma | Nereye basacağını gösterme |
 | --- | --- |
-| ![Bulanık cam onay kartı](confirmation.png) | ![Düğme etrafında kırmızı el çizimi](guide.png) |
+| ![Satıcıya mesaj göndermeden önce soran onay kartı](confirmation.png) | ![Düğme etrafında kırmızı el çizimi](guide.png) |
 
-![Ayarlar — Eylemler](settings.png)
+![Ayarların ilk sayfası, ChatGPT ile devam et düğmesiyle](settings-tr.png)
 
 ## Kurulum
 
