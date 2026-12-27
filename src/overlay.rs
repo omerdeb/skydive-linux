@@ -134,6 +134,11 @@ impl Overlay {
         self.0.home.set(home);
     }
 
+    /// The cloud: how far from the middle of its screen, and from the top.
+    pub fn offset(&self) -> (f64, f64) {
+        self.0.home.get()
+    }
+
     /// Whether the arrow is out of the cloud.
     pub fn is_out(&self) -> bool {
         self.0.arrow.get().is_some() && !self.0.returns.get()

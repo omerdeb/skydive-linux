@@ -125,6 +125,19 @@ pub fn skydive_tools() -> Vec<ToolDef> {
             parameters: json!({"type": "object", "properties": {}}),
         },
         ToolDef {
+            name: "use_screen",
+            description: "Only with more than one monitor: choose the one to work on. From then on the picture, the coordinates and the programs you open are on that monitor. Use it when the user names a monitor, or when what you need is on another one.",
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "number": {"type": "integer", "description": "Its number in the [Ekranlar] list, counted from the left"},
+                    "move_window": {"type": "boolean", "description": "Take the window in front along to that monitor"},
+                    "description": {"type": "string"}
+                },
+                "required": ["number"]
+            }),
+        },
+        ToolDef {
             name: "click",
             description: "Click at normalized screen coordinates (x: 0..1000, y: 0..1000).",
             parameters: json!({
@@ -332,6 +345,7 @@ fn system_prompt(cfg: &Config, is_outside: bool) -> String {
         - Her istekle birlikte ekranın o anki görüntüsü gelir. Sohbet veya genel soruda ekrandan söz etme, araç çağırma; hemen yanıt ver.\n\
         - Koordinatlar her zaman 0..1000 arası normalize değerlerdir (0,0 sol üst, 1000,1000 sağ alt). Listedeki öğelerin koordinatı öğenin ortasıdır; varsa görüntüden tahmin etmek yerine onu kullan.\n\
         - Tıklama, yazma ve kaydırmadan sonra ekranın yeni görüntüsü kendiliğinden gelir. observe_screen yalnız beklemen gerektiğinde lazımdır.\n\
+        - Birden çok monitör varsa [Ekranlar] satırı onları soldan sağa sayar. Kullanıcı bir monitörü söylerse (sağdaki, soldaki, ana, ikinci) işe use_screen ile oraya geçerek başla ve işi orada bitir.\n\
         - Her aracın description alanına ne yaptığını kullanıcıya gösterilecek kısa bir cümleyle yaz.\n\
         - Sonucu görüntüde doğrulamadan bitti deme. {end}\n\
         - Bir adım iki kez sonuç vermezse başka yol dene; olmuyorsa nedenini söyle.\n\
@@ -416,7 +430,7 @@ fn kind_of_deed(call: &ToolCall) -> Option<Ask> {
 /// Why the person is asked first, and whether they may say yes aloud. `seen` is what the program itself says is there: a model
 /// may describe a button otherwise.
 pub fn is_risky(call: &ToolCall, cfg: &Config, seen: &dyn Fn(f64, f64) -> Option<String>) -> Option<(String, ByVoice)> {
-    if matches!(call.name.as_str(), "observe_screen" | "annotate" | "wait" | "ask_user" | "finish" | "move_mouse") {
+    if matches!(call.name.as_str(), "observe_screen" | "use_screen" | "annotate" | "wait" | "ask_user" | "finish" | "move_mouse") {
         return None;
     }
     // What runs is seen before it runs, whatever was chosen.
@@ -455,7 +469,7 @@ fn parts(call: &ToolCall) -> Vec<ToolCall> {
 }
 
 fn changes_screen(name: &str) -> bool {
-    matches!(name, "click" | "drag" | "scroll" | "type_text" | "press_keys" | "open_app" | "open_url" | "batch_actions" | "run_command" | "wait")
+    matches!(name, "use_screen" | "click" | "drag" | "scroll" | "type_text" | "press_keys" | "open_app" | "open_url" | "batch_actions" | "run_command" | "wait")
 }
 
 /// In the language of the interface.
@@ -468,6 +482,7 @@ fn call_summary(call: &ToolCall, cfg: &Config) -> String {
     }
     match call.name.as_str() {
         "observe_screen" => say("Ekranı inceliyor", "Looking at the screen"),
+        "use_screen" => say("Öteki monitöre geçiyor", "Going to the other monitor"),
         "click" => format!(
             "{} ({:.0}, {:.0})",
             say("Tıklıyor", "Clicking"),
@@ -608,6 +623,7 @@ impl AgentRuntime {
     async fn work(&mut self, prompt: String, audio_wav: Option<Vec<u8>>, cfg: Config) -> Result<(), Stopped> {
         self.paste = cfg.paste;
         self.pace = cfg.pace;
+        self.desktop.choose_no_screen();
         self.tell(AgentEvent::Thinking);
         self.desktop.return_focus().await;
         let prompt = prompt.trim().to_owned();
@@ -942,6 +958,7 @@ impl AgentRuntime {
                 self.tell(AgentEvent::Connected);
                 return Ok((words, Some(picture)));
             }
+            "use_screen" => self.desktop.use_screen(a["number"].as_u64().unwrap_or(0) as usize, a["move_window"].as_bool().unwrap_or(false)).await?,
             "click" => {
                 let (x, y) = point("x", "y")?;
                 let button = a["button"].as_str().unwrap_or("left");
@@ -979,15 +996,19 @@ impl AgentRuntime {
                 format!("Basıldı: {}", keys.join("+"))
             }
             "open_app" => {
+                let before = self.desktop.before_opening().await;
                 let (desktop, name) = (self.desktop.clone(), text("name"));
                 let done = tokio::task::spawn_blocking(move || desktop.open_app(&name)).await.map_err(|e| e.to_string())??;
                 // A program takes longer to appear than a button to react.
                 tokio::time::sleep(Duration::from_millis(600)).await;
+                self.desktop.bring_opened(before).await;
                 done
             }
             "open_url" => {
+                let before = self.desktop.before_opening().await;
                 let done = self.desktop.open_url(&text("url"))?;
                 tokio::time::sleep(Duration::from_millis(800)).await;
+                self.desktop.bring_opened(before).await;
                 done
             }
             "batch_actions" => {

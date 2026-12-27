@@ -35,6 +35,7 @@ pub trait Ground: Send + Sync {
     fn paste(&self, terminal: bool) -> Done;
     /// What is asked of a window, or of the desktop: see `WORK` in `kwin.js`, and `next`, `prev` and `overview`.
     fn work(&self, work: &str, window: Option<&Window>) -> Done;
+    fn to_screen(&self, window: &Window, screen: &Screen) -> Done;
 }
 
 #[derive(Clone)]
@@ -135,6 +136,16 @@ impl Plain {
         }
     }
 
+    pub async fn activate(&self, window: Window) -> Done {
+        self.free_desktop().await?;
+        self.on(move |g| g.work("activate", Some(&window))).await
+    }
+
+    pub async fn to_screen(&self, window: Window, screen: Screen) -> Done {
+        self.free_desktop().await?;
+        self.on(move |g| g.to_screen(&window, &screen)).await
+    }
+
     /// Gives the title of the window it was done to.
     pub async fn window_work(&self, work: &'static str) -> Result<String, String> {
         let front = self.free_desktop().await?.front().cloned();
@@ -147,10 +158,10 @@ impl Plain {
     }
 
     /// The screen of the person and what its front window says is on it.
-    pub async fn observe(&self) -> Result<(CapturedFrame, Option<UiTreeSnapshot>), String> {
+    pub async fn observe(&self, chosen: Option<&str>) -> Result<(CapturedFrame, Option<UiTreeSnapshot>, String), String> {
         let desktop = self.free_desktop().await?;
-        let screen = desktop.screen().ok_or("Ekran bulunamadı.")?.clone();
-        let front = desktop.front().cloned();
+        let (screen, front) = desktop.looked_at(chosen).ok_or("Ekran bulunamadı.")?;
+        let (screen, front, screens) = (screen.clone(), front.cloned(), desktop.tell_screens(screen));
         let others = desktop.windows.iter().filter(|w| !w.focused && !w.title.is_empty() && w.kind == 0).take(12).map(|w| w.title.chars().take(60).collect()).collect();
         let known = UiTreeSnapshot {
             app: front.as_ref().map(|w| w.app.clone()).unwrap_or_default(),
@@ -185,7 +196,7 @@ impl Plain {
         }
         let frame = tokio::task::spawn_blocking(move || picture.encode((at.0 as i32, at.1 as i32, at.2 as u32, at.3 as u32))).await.map_err(|e| e.to_string())??;
         *self.0.seen.write().unwrap() = Seen { screen: Some(at), tree: tree.clone() };
-        Ok((frame, tree))
+        Ok((frame, tree, screens))
     }
 
     fn place(&self, x: f64, y: f64) -> Result<(f64, f64), String> {

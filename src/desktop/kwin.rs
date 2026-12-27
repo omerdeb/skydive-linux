@@ -72,6 +72,54 @@ impl Desktop {
         self.windows.iter().find(|w| w.focused && w.pid != own).or_else(|| self.windows.iter().find(|w| w.is_program() && w.pid != own))
     }
 
+    /// The one the person made the main one.
+    pub fn main_screen(&self) -> Option<&Screen> {
+        self.screens.iter().find(|s| s.primary).or(self.screens.first())
+    }
+
+    /// As they stand on the desk, from the left to the right.
+    pub fn in_order(&self) -> Vec<&Screen> {
+        let mut all: Vec<_> = self.screens.iter().collect();
+        all.sort_by(|a, b| (a.frame.0, a.frame.1).partial_cmp(&(b.frame.0, b.frame.1)).unwrap_or(std::cmp::Ordering::Equal));
+        all
+    }
+
+    pub fn screen_of(&self, w: &Window) -> Option<&Screen> {
+        self.screens.iter().find(|s| s.frame.holds(w.frame.0 + w.frame.2 / 2.0, w.frame.1 + w.frame.3 / 2.0))
+    }
+
+    /// The window in front when it is on this screen, or else the first one there.
+    pub fn front_on(&self, screen: &Screen) -> Option<&Window> {
+        let own = std::process::id() as i32;
+        let is_there = |w: &&Window| self.screen_of(w).is_some_and(|s| s.name == screen.name);
+        self.front().filter(is_there).or_else(|| self.windows.iter().filter(|w| w.is_program() && w.pid != own).find(is_there))
+    }
+
+    /// The screen to look at, with its window: the one that was chosen, or else where the person is working.
+    pub(super) fn looked_at(&self, chosen: Option<&str>) -> Option<(&Screen, Option<&Window>)> {
+        match chosen.and_then(|name| self.screens.iter().find(|s| s.name == name)) {
+            Some(screen) => Some((screen, self.front_on(screen))),
+            None => Some((self.screen()?, self.front())),
+        }
+    }
+
+    /// For the model. Nothing when there is only one.
+    pub(super) fn tell_screens(&self, shown: &Screen) -> String {
+        if self.screens.len() < 2 {
+            return String::new();
+        }
+        let all = self.in_order().into_iter().enumerate().map(|(i, s)| {
+            let main = if s.primary { ", ana" } else { "" };
+            let seen = if s.name == shown.name { ", GÖRÜNTÜDEKİ" } else { "" };
+            format!("{}: {}x{}{main}{seen}", i + 1, s.frame.2, s.frame.3)
+        });
+        let mut text = format!("[Ekranlar, soldan sağa] {}\n", all.collect::<Vec<_>>().join(" · "));
+        if let Some((number, front)) = self.front().and_then(|w| Some((self.in_order().iter().position(|s| Some(&s.name) == self.screen_of(w).map(|s| &s.name))? + 1, w))).filter(|(n, _)| self.in_order()[n - 1].name != shown.name) {
+            text.push_str(&format!("[Klavye görüntüdeki ekranda değil: öndeki pencere \"{}\" {number}. ekranda]\n", front.title.chars().take(60).collect::<String>()));
+        }
+        text
+    }
+
     /// Where the person is working: the screen of the window in front, or else of the mouse.
     pub fn screen(&self) -> Option<&Screen> {
         let (x, y) = match self.front() {
@@ -369,10 +417,10 @@ impl Kwin {
     }
 
     /// The screen of the person and what its front window says is on it.
-    pub async fn observe(&self) -> Result<(CapturedFrame, Option<UiTreeSnapshot>), String> {
+    pub async fn observe(&self, chosen: Option<&str>) -> Result<(CapturedFrame, Option<UiTreeSnapshot>, String), String> {
         let desktop = self.free_desktop().await?;
-        let screen = desktop.screen().ok_or("Ekran bulunamadı.")?.clone();
-        let front = desktop.front().cloned();
+        let (screen, front) = desktop.looked_at(chosen).ok_or("Ekran bulunamadı.")?;
+        let (screen, front, screens) = (screen.clone(), front.cloned(), desktop.tell_screens(screen));
         let others = desktop.windows.iter().filter(|w| !w.focused && !w.title.is_empty() && w.kind == 0).take(12).map(|w| w.title.chars().take(60).collect()).collect();
         // KWin knows the name of the program even when the program itself says nothing.
         let known = UiTreeSnapshot {
@@ -406,7 +454,7 @@ impl Kwin {
             .await
             .map_err(|e| e.to_string())??;
         *self.0.seen.write().unwrap() = Seen { screen: Some(at), tree: tree.clone() };
-        Ok((frame, tree))
+        Ok((frame, tree, screens))
     }
 
     async fn capture(&self, screen: &Screen) -> Result<Picture, String> {
@@ -691,6 +739,51 @@ mod tests {
         assert_eq!(picture.0.get_pixel(1, 0).0, [24, 24, 28]);
         assert!(Picture::new(&[0; 4], 2, 2, 8, 6).is_err());
         assert!(Picture::new(&[0; 4], 1, 1, 4, 99).is_err());
+    }
+
+    #[test]
+    fn screens_are_counted_from_the_left_and_the_chosen_one_is_looked_at() {
+        let screen = |name: &str, x: f64, primary: bool| Screen { name: name.into(), frame: Frame(x, 0.0, 100.0, 100.0), primary };
+        let window = |id: &str, x: f64, focused: bool| Window {
+            id: id.into(), pid: -1, title: id.into(), kind: 0, app: id.into(), class: String::new(),
+            frame: Frame(x, 10.0, 50.0, 50.0), surface: Frame::default(), focused, shown: true, x11: false,
+        };
+        let all = Desktop {
+            windows: vec![window("mail", 110.0, true), window("notes", 210.0, false)],
+            screens: vec![screen("right", 200.0, false), screen("left", 0.0, false), screen("middle", 100.0, true)],
+            pointer: (0.0, 0.0),
+        };
+        assert_eq!(all.in_order().iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["left", "middle", "right"]);
+        assert_eq!(all.main_screen().unwrap().name, "middle");
+        let seen = |chosen: Option<&str>| all.looked_at(chosen).map(|(s, w)| (s.name.clone(), w.map(|w| w.id.clone()))).unwrap();
+        assert_eq!(seen(None), ("middle".into(), Some("mail".into())));
+        assert_eq!(seen(Some("right")), ("right".into(), Some("notes".into())));
+        assert_eq!(seen(Some("left")), ("left".into(), None));
+        // It may have been unplugged since.
+        assert_eq!(seen(Some("gone")).0, "middle");
+        let told = all.tell_screens(all.in_order()[2]);
+        assert!(told.contains("2: 100x100, ana · 3: 100x100, GÖRÜNTÜDEKİ") && told.contains("\"mail\" 2. ekranda"), "{told}");
+        assert!(!all.tell_screens(all.in_order()[1]).contains("Klavye"));
+        assert_eq!(Desktop { screens: vec![screen("only", 0.0, true)], ..all }.tell_screens(&screen("only", 0.0, true)), "");
+    }
+
+    /// The hand of the person in `tests/right-screen`, which reaches from one screen to the next.
+    #[test]
+    #[ignore]
+    fn pulls() {
+        let at = |name: &str| std::env::var(name).unwrap().split_once(',').map(|(x, y)| (x.parse::<f64>().unwrap(), y.parse::<f64>().unwrap())).unwrap();
+        let (from, to, hand) = (at("PULL_FROM"), at("PULL_TO"), Hand::new().unwrap());
+        let rest = || std::thread::sleep(Duration::from_millis(30));
+        hand.go(from.0, from.1).unwrap();
+        rest();
+        hand.button(272, true).unwrap();
+        for i in 1..=20 {
+            rest();
+            hand.go(from.0 + (to.0 - from.0) * i as f64 / 20.0, from.1 + (to.1 - from.1) * i as f64 / 20.0).unwrap();
+        }
+        rest();
+        hand.button(272, false).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
     }
 
     #[test]

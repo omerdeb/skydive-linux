@@ -157,6 +157,7 @@ fn run() -> Result<(), String> {
                 launch_gui(false);
             }
         }
+        Some("--quiet") => launch_gui(false),
         Some("--version") => println!("{}", env!("CARGO_PKG_VERSION")),
         Some("--doctor") => run_doctor()?,
         Some("--plan") => {
@@ -176,7 +177,7 @@ fn run() -> Result<(), String> {
         }
         Some(_) => {
             return Err(
-                "skydive-linux [--talk | --stop | --demo | --settings | --mcp | --doctor | --version | --plan METİN | --wav DOSYA…]"
+                "skydive-linux [--quiet | --talk | --stop | --demo | --settings | --mcp | --doctor | --version | --plan METİN | --wav DOSYA…]"
                     .into(),
             );
         }

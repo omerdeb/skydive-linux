@@ -44,6 +44,7 @@ Watch with audio: [English 40s (16:9 · 1080p60)](docs/demo.mp4) · [Türkçe 40
 - **You are in charge.** Pick individually what it asks about before acting (sending, paying, deleting, trash, closing, copying, terminal/system, passwords). A click or a key of yours pauses it until you let go; pressing `Esc` twice, or the shortcut, stops it.
 - **Three ways of working, pace and rules.** Do it, show me where to press (with a red hand-drawn mark), or preview only. Choose pace (deliberate, balanced, fast), typing or paste-only, step limit, and persistent instructions in Settings.
 - **Real blurred glass.** On KDE Plasma, KWin blurs the background behind the status pill, bar and confirmation card.
+- **More than one monitor.** It opens on your main one; pull the cloud to another and it stays there. Say "do it on the right monitor" and it works there, and takes the window along. (On GNOME it works on the one you shared.)
 - **MCP.** `skydive-linux --mcp` gives the same eyes and hands to other AI tools.
 
 | Asking first | Showing where to press |

@@ -44,6 +44,7 @@ Sesli izle: [Türkçe 40 sn (16:9 · 1080p60)](demo-tr.mp4) · [English 40s (16:
 - **Karar sizde.** Gönderme, ödeme, kalıcı silme, çöp, kapatma, kopyalama, terminal/sistem ve şifre onaylarını tek tek seçebilirsiniz. Siz tıklayınca ya da bir tuşa basınca duraklar, bırakınca sürer; iki kez `Esc` (ya da kısayol) durdurur.
 - **Üç çalışma biçimi, hız ve talimatlar.** Yap, kırmızı el çizimiyle nereye basacağını göster ya da önizle. Ayarlar'dan işlem hızını (yavaş, dengeli, hızlı), açılış biçimini, yazma/yapıştırma tercihini, adım sınırını ve kalıcı talimatlarınızı seçebilirsiniz.
 - **Gerçek bulanık cam.** KDE Plasma'da KWin, durum etiketi, çubuk ve onay kartının arkasını gerçek olarak bulanıklaştırır.
+- **Birden çok monitör.** Ana monitörde açılır; bulutu başka monitöre çekerseniz orada kalır. “Sağdaki monitörde hallet” deyin, oraya geçer, gerekirse pencereyi de götürür. (GNOME'da paylaştığınız ekranda çalışır.)
 - **MCP.** `skydive-linux --mcp` aynı yetenekleri diğer yapay zekâ araçlarına açar.
 
 | Önce sorma | Nereye basacağını gösterme |

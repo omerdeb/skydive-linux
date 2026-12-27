@@ -76,6 +76,8 @@ pub struct DesktopController {
     way: Way,
     /// The screen the model saw last: left, top, width and height.
     screen: Arc<RwLock<Option<(i32, i32, u32, u32)>>>,
+    /// The name of the screen the model chose to work on.
+    chosen: Arc<RwLock<Option<String>>>,
 }
 
 /// What each desktop calls its own programs. Debian and Fedora do not always agree on the names either.
@@ -116,12 +118,12 @@ impl DesktopController {
         } else {
             Way::Portal(WaylandPortal::new(restore_token, on_token))
         };
-        Self { way, screen: Arc::default() }
+        Self { way, screen: Arc::default(), chosen: Arc::default() }
     }
 
     #[cfg(test)]
     pub fn none() -> Self {
-        Self { way: Way::Plain(Plain::new(Box::<x11::X11>::default())), screen: Arc::default() }
+        Self { way: Way::Plain(Plain::new(Box::<x11::X11>::default())), screen: Arc::default(), chosen: Arc::default() }
     }
 
     /// From the 0..1000 of the model to the desktop.
@@ -176,14 +178,88 @@ impl DesktopController {
         }
     }
 
-    /// A place on the screen where the person is working, when the desktop tells.
-    pub async fn person(&self) -> Option<(f64, f64)> {
-        let desktop = match &self.way {
+    async fn desktop(&self) -> Result<kwin::Desktop, String> {
+        match &self.way {
             Way::Kwin(kwin) => kwin.desktop().await,
             Way::Plain(plain) => plain.desktop().await,
-            Way::Portal(_) => return None,
-        };
-        desktop.ok()?.screen().map(|s| (s.frame.0 + 1.0, s.frame.1 + 1.0))
+            Way::Portal(_) => Err("GNOME'da ekranı siz seçersiniz: Ayarlar'dan paylaşımı sıfırlayıp öteki ekranı paylaşın.".into()),
+        }
+    }
+
+    /// A place on the main screen, when the desktop tells which that is.
+    pub async fn main_screen(&self) -> Option<(f64, f64)> {
+        self.desktop().await.ok()?.main_screen().map(|s| (s.frame.0 + 1.0, s.frame.1 + 1.0))
+    }
+
+    /// Every request begins where the person is working.
+    pub fn choose_no_screen(&self) {
+        *self.chosen.write().unwrap() = None;
+    }
+
+    fn chosen(&self) -> Option<String> {
+        self.chosen.read().unwrap().clone()
+    }
+
+    async fn to_screen(&self, window: &kwin::Window, screen: &kwin::Screen) -> Result<(), String> {
+        match &self.way {
+            Way::Kwin(kwin) => kwin.window_work("toScreen", serde_json::json!({"id": window.id, "screen": screen.name})).await,
+            Way::Plain(plain) => plain.to_screen(window.clone(), screen.clone()).await,
+            Way::Portal(_) => Ok(()),
+        }
+    }
+
+    /// From now on it looks and acts on this one, counted from the left, and what it opens goes there.
+    pub async fn use_screen(&self, number: usize, with_window: bool) -> Result<String, String> {
+        let desktop = self.desktop().await?;
+        let all = desktop.in_order();
+        let screen = *number.checked_sub(1).and_then(|i| all.get(i)).ok_or_else(|| format!("{} ekran var.", all.len()))?;
+        let mut done = format!("{number}. ekrana geçildi.");
+        if with_window {
+            let front = desktop.front().ok_or("Taşınacak pencere yok.")?;
+            self.to_screen(front, screen).await?;
+            done = format!("\"{}\" {number}. ekrana taşındı.", front.title);
+        } else if let Some(window) = desktop.front_on(screen).filter(|w| !w.focused) {
+            // What is typed goes to the window with the keyboard.
+            match &self.way {
+                Way::Kwin(kwin) => kwin.window_work("activate", serde_json::json!({"id": window.id})).await?,
+                Way::Plain(plain) => plain.activate(window.clone()).await?,
+                Way::Portal(_) => {}
+            }
+        }
+        *self.chosen.write().unwrap() = Some(screen.name.clone());
+        Ok(done)
+    }
+
+    /// The window in front, before something is opened that belongs on the chosen screen.
+    pub async fn before_opening(&self) -> Option<String> {
+        self.chosen()?;
+        Some(self.desktop().await.ok()?.front().map(|w| w.id.clone()).unwrap_or_default())
+    }
+
+    /// What came to the front since then is taken to the chosen screen. It may take a while to appear.
+    pub async fn bring_opened(&self, before: Option<String>) {
+        let Some((before, name)) = before.zip(self.chosen()) else { return };
+        for _ in 0..16 {
+            let Ok(desktop) = self.desktop().await else { return };
+            if let Some(front) = desktop.front().filter(|w| w.id != before) {
+                let is_there = desktop.screen_of(front).is_some_and(|s| s.name == name);
+                if let Some(screen) = desktop.screens.iter().find(|s| s.name == name).filter(|_| !is_there) {
+                    let _ = self.to_screen(front, screen).await;
+                }
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
+    }
+
+    /// The keys go to the window in front. Once a screen was chosen they must not end up on another, where they are not seen.
+    async fn keys_are_seen(&self) -> Result<(), String> {
+        let Some(name) = self.chosen() else { return Ok(()) };
+        let desktop = self.desktop().await?;
+        match desktop.front().filter(|w| w.focused).and_then(|w| desktop.screen_of(w)) {
+            Some(screen) if screen.name != name => Err("Klavye başka ekrandaki pencerede. Önce bu ekranda yazılacak pencereye tıkla ya da onu buraya taşı.".into()),
+            _ => Ok(()),
+        }
     }
 
     /// Whether this is a moment to listen and act: the screen is not locked and the system asks for no password.
@@ -241,15 +317,16 @@ impl DesktopController {
 
     /// The screen, and in words what is in the window in front.
     pub async fn observe(&self, may_ask: bool) -> Result<(CapturedFrame, String, String), String> {
-        let (frame, tree) = match &self.way {
-            Way::Kwin(kwin) => kwin.observe().await?,
-            Way::Plain(plain) => plain.observe().await?,
+        let chosen = self.chosen();
+        let (frame, tree, screens) = match &self.way {
+            Way::Kwin(kwin) => kwin.observe(chosen.as_deref()).await?,
+            Way::Plain(plain) => plain.observe(chosen.as_deref()).await?,
             Way::Portal(portal) => {
                 portal.may_act().await?;
                 let frame = portal.capture_frame(may_ask).await?;
                 let tree = tokio::task::spawn_blocking(access::inspect_active_ui).await.ok().flatten();
                 // On Wayland a program knows only the places inside its own window, and GNOME does not say where that is.
-                (frame, tree.map(access::UiTreeSnapshot::without_places))
+                (frame, tree.map(access::UiTreeSnapshot::without_places), String::new())
             }
         };
         let screen = (frame.logical_x, frame.logical_y, frame.logical_w, frame.logical_h);
@@ -257,7 +334,7 @@ impl DesktopController {
             *seen = Some(screen);
         }
         let app = tree.as_ref().map(|t| t.app.clone()).unwrap_or_default();
-        let words = tree.map(|t| t.format_compact(Some(screen))).unwrap_or_default();
+        let words = screens + &tree.map(|t| t.format_compact(Some(screen))).unwrap_or_default();
         Ok((frame, words, app))
     }
 
@@ -303,6 +380,7 @@ impl DesktopController {
     }
 
     pub async fn press_keys(&self, keys: &[String]) -> Result<(), String> {
+        self.keys_are_seen().await?;
         match &self.way {
             Way::Kwin(kwin) => kwin.press_keys(keys).await,
             Way::Plain(plain) => plain.press_keys(keys).await,
@@ -312,6 +390,7 @@ impl DesktopController {
 
     /// `paste`: at once, through the clipboard, which is given back.
     pub async fn type_text(&self, text: &str, active_app: &str, paste: bool) -> Result<(), String> {
+        self.keys_are_seen().await?;
         match &self.way {
             Way::Kwin(kwin) => kwin.type_text(text, paste).await,
             Way::Plain(plain) => plain.type_text(text, paste).await,

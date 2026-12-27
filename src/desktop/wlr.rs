@@ -576,6 +576,17 @@ impl Ground for Wlr {
         })
     }
 
+    fn to_screen(&self, window: &Window, screen: &Screen) -> Done {
+        if is_sway() {
+            return tell("swaymsg", &["-q", "--", &format!("[con_id={0}] move container to output \"{1}\"; [con_id={0}] focus", window.id, screen.name)]);
+        }
+        if is_hyprland() {
+            tell("hyprctl", &["dispatch", "focuswindow", &format!("address:{}", window.id)])?;
+            return tell("hyprctl", &["dispatch", "movewindow", &format!("mon:{}", screen.name)]);
+        }
+        Err("Bu masaüstü pencereyi başka ekrana taşıtmıyor.".into())
+    }
+
     fn work(&self, work: &str, window: Option<&Window>) -> Done {
         const CANNOT: &str = "Bu komut bu masaüstünde yok.";
         let id = || window.map(|w| w.id.clone()).ok_or("Açık pencere yok.");

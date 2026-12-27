@@ -297,6 +297,23 @@ impl Link {
         self.ask(id, a._NET_MOVERESIZE_WINDOW, [1 | 0xf << 8 | 2 << 12, place[0], place[1], place[2], place[3]])
     }
 
+    /// In the middle of it and no larger, and as large as it can be when it was so before.
+    fn to_screen(&self, window: &Window, to: &Screen) -> Done {
+        let id = window.id.parse::<u32>().map_err(say)?;
+        let a = &self.atoms;
+        let states = self.numbers(id, a._NET_WM_STATE);
+        let is_large = states.contains(&a._NET_WM_STATE_MAXIMIZED_VERT) && states.contains(&a._NET_WM_STATE_MAXIMIZED_HORZ);
+        let large = |on: u32| self.ask(id, a._NET_WM_STATE, [on, a._NET_WM_STATE_MAXIMIZED_VERT, a._NET_WM_STATE_MAXIMIZED_HORZ, 2, 0]);
+        if is_large {
+            large(0)?;
+        }
+        let around = (window.frame.2 - window.surface.2, window.frame.3 - window.surface.3);
+        let (w, h) = (window.frame.2.min(to.frame.2 * 0.9), window.frame.3.min(to.frame.3 * 0.85));
+        let place = [to.frame.0 + (to.frame.2 - w) / 2.0, to.frame.1 + (to.frame.3 - h) / 2.0, w - around.0, h - around.1].map(|v| v as i32 as u32);
+        self.ask(id, a._NET_MOVERESIZE_WINDOW, [1 | 0xf << 8 | 2 << 12, place[0], place[1], place[2], place[3]])?;
+        if is_large { large(1) } else { Ok(()) }
+    }
+
     fn work(&self, work: &str, window: Option<&Window>) -> Done {
         let a = &self.atoms;
         let front = || {
@@ -449,6 +466,10 @@ impl Ground for X11 {
     fn paste(&self, terminal: bool) -> Done {
         let names: &[&str] = if terminal { &["ctrl", "shift", "v"] } else { &["ctrl", "v"] };
         self.press(&names.iter().map(|n| n.to_string()).collect::<Vec<_>>())
+    }
+
+    fn to_screen(&self, window: &Window, screen: &Screen) -> Done {
+        self.with(|l| l.to_screen(window, screen))
     }
 
     fn work(&self, work: &str, window: Option<&Window>) -> Done {

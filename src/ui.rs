@@ -156,6 +156,12 @@ struct App {
     own_click: Cell<Option<Instant>>,
     escaped: Cell<Option<Instant>>,
     lets_through: Cell<bool>,
+    knows_desktop: Cell<bool>,
+    /// A place on the main screen, as the desktop last told.
+    main: Cell<Option<(f64, f64)>>,
+    /// A place on the screen the person pulled the cloud to. Until the program ends.
+    pulled: Cell<Option<(f64, f64)>>,
+    stands_on: Cell<crate::desktop::kwin::Frame>,
     hidden: Cell<bool>,
     places: RefCell<Vec<cairo::RectangleInt>>,
     glass: RefCell<Vec<(cairo::RectangleInt, i32)>>,
@@ -307,6 +313,10 @@ pub fn open(gtk_app: &gtk::Application, demo: bool) {
         own_click: Cell::default(),
         escaped: Cell::default(),
         lets_through: Cell::default(),
+        knows_desktop: Cell::default(),
+        main: Cell::default(),
+        pulled: Cell::default(),
+        stands_on: Cell::default(),
         hidden: Cell::default(),
         places: RefCell::default(),
         glass: RefCell::default(),
@@ -553,28 +563,49 @@ impl App {
         glib::timeout_add_local_once(Duration::from_millis(wait), move || { let _ = done.send(()); });
     }
 
-    /// Where the person is, before anything is shown.
-    fn go_to_person(&self) {
+    /// On the main screen, or where the person has pulled it.
+    fn go_to_screen(&self) {
         if self.window.is_visible() {
             return;
         }
-        let pointer = gdk::Display::default().and_then(|d| d.default_seat()).and_then(|s| s.pointer()).map(|p| {
-            let (_, x, y) = p.position();
-            (x as f64, y as f64)
+        let place = self.pulled.get().or_else(|| {
+            // Wayland does not say which one is the main one: the desktop is asked.
+            let (desktop, (done, wait)) = (self.desktop.clone(), std::sync::mpsc::channel());
+            self.rt.spawn(async move { let _ = done.send(desktop.main_screen().await); });
+            // The first time it has to get to know the desktop. Better late than on another screen.
+            let patience = if self.knows_desktop.replace(true) { 150 } else { 2000 };
+            wait.recv_timeout(Duration::from_millis(patience)).ok().flatten().map(shell::to_gtk).or(self.main.get())
         });
-        // Wayland tells the place of the mouse only over our own windows: the desktop is asked first.
-        let (desktop, (done, wait)) = (self.desktop.clone(), std::sync::mpsc::channel());
-        self.rt.spawn(async move { let _ = done.send(desktop.person().await); });
-        let place = wait.recv_timeout(Duration::from_millis(150)).ok().flatten().map(shell::to_gtk).or(pointer);
+        if self.pulled.get().is_none() {
+            self.main.set(place);
+        }
         if let Some(monitor) = shell::monitor_at(place) {
+            self.stands_on.set(shell::frame_of(&monitor));
             shell::set_monitor(&self.window, &monitor, Place::Top);
+        }
+    }
+
+    /// Pulled by the cloud: to the screen where it was let go, or else to a corner of this one.
+    fn pull(&self, by: (f64, f64)) {
+        let (here, home) = (self.stands_on.get(), self.overlay.offset());
+        let to = (here.0 + here.2 / 2.0 + home.0 + by.0, here.1 + home.1 + by.1);
+        match shell::monitor_at(Some(to)).filter(|m| shell::frame_of(m) != here && shell::frame_of(m).holds(to.0, to.1)) {
+            Some(monitor) => {
+                let frame = shell::frame_of(&monitor);
+                self.pulled.set(Some((frame.0 + 1.0, frame.1 + 1.0)));
+                self.stands_on.set(frame);
+                shell::set_monitor(&self.window, &monitor, Place::Top);
+                run_script(&self.view, "toSide", &json!(0));
+            }
+            None if by.0.abs() >= 60.0 => run_script(&self.view, "toSide", &json!(by.0.signum())),
+            None => {}
         }
     }
 
     // MARK: The bar
 
     fn open_bar(self: &Rc<Self>) {
-        self.go_to_person();
+        self.go_to_screen();
         self.cancel("pill");
         {
             let mut m = self.model.borrow_mut();
@@ -603,7 +634,7 @@ impl App {
     /// It is there, and listens until it is closed.
     fn call(self: &Rc<Self>) {
         let types = self.model.borrow().cfg.opens_typing || !hears();
-        self.go_to_person();
+        self.go_to_screen();
         {
             let mut m = self.model.borrow_mut();
             (m.open, m.muted, m.asked, m.answer) = (true, types, false, None);
@@ -915,7 +946,7 @@ impl App {
             }
             Ear::Name => match after_name {
                 Some(asked) if asked.is_empty() => {
-                    self.go_to_person();
+                    self.go_to_screen();
                     let mut m = self.model.borrow_mut();
                     (m.open, m.muted, m.asked) = (true, false, false);
                     drop(m);
@@ -1064,7 +1095,7 @@ impl App {
     }
 
     fn begin(self: &Rc<Self>, run: u64) {
-        self.go_to_person();
+        self.go_to_screen();
         self.tts.stop();
         self.cancel("answer");
         self.cancel("guide");
@@ -1436,6 +1467,7 @@ impl App {
                 self.glass.replace(glass);
                 self.apply_region();
             }
+            "pulled" => self.pull((message["x"].as_f64().unwrap_or(0.0), message["y"].as_f64().unwrap_or(0.0))),
             "submit" => self.submit(message["text"].as_str().unwrap_or("").to_owned(), By::Keys),
             "typed" if !self.model.borrow().muted => {
                 self.model.borrow_mut().muted = true;
@@ -1533,6 +1565,10 @@ impl App {
                 app.greet();
             } else {
                 app.draw_settings();
+                // Who starts it wants it. With the computer it starts in silence.
+                if !std::env::args().any(|a| a == "--quiet" || a == "--settings") && !app.model.borrow().open {
+                    app.call();
+                }
             }
             app.rest();
         });
@@ -2034,6 +2070,6 @@ fn set_autostart(on: bool) -> Result<(), String> {
     }
     std::fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
     let program = std::env::current_exe().map_err(|e| e.to_string())?;
-    let entry = format!("[Desktop Entry]\nType=Application\nName=Skydive Linux\nExec=\"{}\"\nIcon=skydive-linux\n", program.display());
+    let entry = format!("[Desktop Entry]\nType=Application\nName=Skydive Linux\nExec=\"{}\" --quiet\nIcon=skydive-linux\n", program.display());
     std::fs::write(file, entry).map_err(|e| e.to_string())
 }

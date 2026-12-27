@@ -73,6 +73,12 @@ const WORK = {
         return true;
     },
 
+    toScreen(a) {
+        const screen = workspace.screens.filter(s => s.name === a.screen)[0];
+        if (!screen) throw new Error("No such screen");
+        workspace.sendClientToScreen(find(a.id), screen);
+    },
+
     close(a) { find(a.id).closeWindow(); },
     minimize() { active().minimized = true; },
     maximize() { active().setMaximize(true, true); },
