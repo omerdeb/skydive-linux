@@ -161,7 +161,8 @@ try:
     if two:
         told = [m["content"] if isinstance(m["content"], str) else "".join(p.get("text", "") for p in m["content"]) for m in asked[-1]["messages"] if m["role"] == "tool"]
         there = [t.split("[Ekranlar")[1].split("\n")[0] for t in told if "[Ekranlar" in t]
-        check("it works on the second screen", bool(there) and all("GÖRÜNTÜDEKİ" in t.split("2: ")[1] for t in there) and "Klavye" not in "".join(told), told)
+        check("it works on the second screen", bool(there) and all("GÖRÜNTÜDEKİ" in t.split("2: ")[1] for t in there) and "Klavye" not in "".join(told))
+        print(told[0][:400] if failed and told else "", end="")
     check("the model gets a picture", "data:image/jpeg" in json.dumps(asked[1:] or asked) or "data:image/jpeg" in said)
 finally:
     skydive.kill()
