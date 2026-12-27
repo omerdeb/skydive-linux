@@ -76,6 +76,11 @@ pub fn said(text: &str) -> Option<Said> {
     }
 }
 
+/// A yes to the question whether to send, and to no other.
+pub fn says_send(text: &str) -> bool {
+    matches!(words(text).join(" ").as_str(), "gonder" | "gonderin" | "evet gonder" | "send" | "send it" | "yes send it")
+}
+
 /// What the recognizer makes up out of a noise.
 pub fn is_noise(text: &str) -> bool {
     let words = words(text).join(" ");
@@ -114,6 +119,12 @@ mod tests {
         assert_eq!(said("Emet"), None);
         for text in ["Müziği durdur", "Evet ama önce kaydet", "Onayla butonuna bas", ""] {
             assert_eq!(said(text), None, "{text}");
+        }
+        for text in ["Gönder.", "Evet, gönder", "Send it."] {
+            assert!(says_send(text) && said(text).is_none(), "{text}");
+        }
+        for text in ["Gönderme", "Bunu Ayşe'ye gönder", "Don't send it", "Send it tomorrow", ""] {
+            assert!(!says_send(text), "{text}");
         }
         assert!(is_noise("Altyazı M.K.") && is_noise("Hı") && !is_noise("Saat kaç?"));
     }

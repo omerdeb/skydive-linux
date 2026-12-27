@@ -184,7 +184,8 @@ impl Ask {
     /// The person said it with their own mouth, which anybody near can do too: what cannot be undone takes a click.
     pub fn by_voice(self) -> ByVoice {
         match self {
-            Self::Send | Self::Pay => ByVoice::WithName,
+            Self::Send => ByVoice::ToSend,
+            Self::Pay => ByVoice::WithName,
             Self::Delete | Self::System | Self::Passwords => ByVoice::No,
             Self::Trash | Self::Close | Self::Copy => ByVoice::Yes,
         }
@@ -196,6 +197,8 @@ impl Ask {
 pub enum ByVoice {
     Yes,
     WithName,
+    /// With the name too, and "send it" is a yes.
+    ToSend,
     No,
 }
 
