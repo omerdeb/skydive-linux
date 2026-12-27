@@ -454,10 +454,10 @@ impl Ground for X11 {
 }
 
 /// Gives the keyboard to a window of this program, as when the person chose it in a list of windows.
-pub fn take_keyboard(id: u32, time: u32) {
+pub fn take_keyboard(id: u32, time: u32, by_force: bool) {
     let Ok(link) = Link::new() else { return };
     let a = &link.atoms;
-    let _ = if link.supports(a._NET_ACTIVE_WINDOW) {
+    let _ = if !by_force && link.supports(a._NET_ACTIVE_WINDOW) {
         link.tell(id, a._NET_ACTIVE_WINDOW, [2, time, 0, 0, 0])
     } else {
         link.x.set_input_focus(xproto::InputFocus::PARENT, id, time).map_err(say).and_then(|_| link.done())

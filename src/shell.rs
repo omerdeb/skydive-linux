@@ -109,7 +109,17 @@ pub fn present(window: &gtk::Window) {
     match on_x11(window) {
         Some((id, time)) => {
             window.present_with_time(time);
-            crate::desktop::x11::take_keyboard(id, time);
+            crate::desktop::x11::take_keyboard(id, time, false);
+            // A window manager may not know the window yet, or give the keyboard only to who it wants.
+            for (wait, by_force) in [(90, false), (220, true)] {
+                let window = window.downgrade();
+                glib::timeout_add_local_once(std::time::Duration::from_millis(wait), move || {
+                    let waits = window.upgrade().filter(|w| w.is_visible() && w.accepts_focus() && !w.is_active());
+                    if let Some((id, time)) = waits.as_ref().and_then(on_x11) {
+                        crate::desktop::x11::take_keyboard(id, time, by_force);
+                    }
+                });
+            }
         }
         None => window.present(),
     }
