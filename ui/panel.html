@@ -30,13 +30,37 @@ svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColo
 #mark img { position: absolute; inset: 0; width: 56px; height: 56px; pointer-events: none; -webkit-user-drag: none; }
 #sway { position: absolute; inset: 0; }
 #cloud { transition: transform .09s linear; }
+/* Light that passes over the cloud while it thinks. */
+#shine { position: absolute; inset: 0; opacity: 0; -webkit-mask-size: 56px 56px; background: linear-gradient(105deg, transparent 38%, rgb(255 255 255 / .95) 50%, transparent 62%) 130% 0 / 300% 100% no-repeat; transition: opacity .2s; }
+[data-state=thinking] #shine { opacity: 1; animation: shine 1.5s infinite linear; }
+@keyframes shine { to { background-position: -30% 0; } }
+/* What it hears leaves the cloud on both sides, further the louder it is. */
+#waves { position: absolute; left: -14px; top: 0; width: 84px; height: 56px; stroke: #4db4ff; stroke-width: 2.6; opacity: 0; transition: opacity .2s; pointer-events: none; }
+[data-state=listening] #waves { opacity: 1; }
+#waves path { transform-origin: 42px 27px; transition: opacity .09s linear, transform .09s linear; }
+#waves .near { opacity: calc(.4 + .6 * var(--level, 0)); transform: scale(calc(.94 + .06 * var(--level, 0))); }
+#waves .far { opacity: calc(1.5 * var(--level, 0) - .15); transform: scale(calc(.86 + .14 * var(--level, 0))); }
+/* The same signs as those on the arrow. */
+#badge { position: absolute; right: 2px; bottom: 5px; width: 19px; height: 19px; border-radius: 10px; border: 1.5px solid #fff; display: grid; place-items: center; background: var(--sign); color: #fff; opacity: 0; transform: scale(.3); transition: opacity .12s, transform .28s cubic-bezier(.2, .9, .3, 1.6); }
+#badge svg { width: 13px; height: 13px; stroke-width: 3.6; display: none; }
+[data-state=paused] { --sign: #ffb020; } [data-state=failed] { --sign: #e53935; } [data-state=done] { --sign: #22b06b; }
+[data-state=paused] #badge { color: #291c00; }
+.finished #badge { --sign: #22b06b; }
+.signed #badge { opacity: 1; transform: none; }
+[data-state=paused] .paused, [data-state=failed] .failed, [data-state=done] .done, .finished .done { display: block !important; }
+[data-state=done] .done path { stroke-dasharray: 24; animation: tick .32s .1s ease-out backwards; }
+@keyframes tick { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+[data-state=failed] #sway { animation: shake .52s 1 ease-out; }
+@keyframes shake { 0%, 100% { transform: none; } 17% { transform: translateX(6px); } 34% { transform: translateX(-5px); } 51% { transform: translateX(3.500px); } 68% { transform: translateX(-2px); } 85% { transform: translateX(1px); } }
+.signed[data-state=done] #sway { animation: land .42s 1 ease-out; }
+@keyframes land { 0% { transform: translateY(-5px); } 45% { transform: translateY(2px) scale(1.06, .94); } 100% { transform: none; } }
 #dart { transition: opacity .18s, transform .3s cubic-bezier(.3, 0, .2, 1); }
 [data-state=listening] #sway { animation: breathe 3.4s infinite ease-in-out; }
 [data-state=thinking] #sway { animation: sway 1.5s infinite ease-in-out; }
 [data-state=acting] #sway { animation: sway 2.6s infinite ease-in-out; }
 /* It is on the screen, at work. */
 .away #dart { opacity: 0; transform: translate(12px, 16px) scale(.5); }
-[data-state=interrupted] #cloud, [data-state=failed] #cloud { filter: saturate(.25) brightness(.9); }
+[data-state=interrupted] #cloud, [data-state=failed] #cloud, [data-state=paused] #cloud { filter: saturate(.25) brightness(.9); }
 @keyframes breathe { 50% { transform: scale(1.045); } }
 @keyframes sway { 0%, 100% { transform: rotate(-7deg) scale(1); } 50% { transform: rotate(7deg) scale(1.05); } }
 .leave { position: absolute; left: 0; top: 2px; width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; background: #14151a; color: #fff; opacity: 0; transition: opacity .12s; }
@@ -44,8 +68,12 @@ svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColo
 .leave svg { width: 11px; height: 11px; stroke-width: 3; }
 :hover > .leave, .leave:focus-visible { opacity: 1; }
 
-#label { top: 47px; height: 27px; border-radius: 13.5px; display: flex; align-items: center; gap: 7px; padding: 0 5px 0 12px; font-size: 12.5px; font-weight: 600; white-space: nowrap; z-index: 1; }
+#label { top: 47px; height: 27px; border-radius: 13.5px; display: flex; align-items: center; gap: 7px; padding: 0 5px 0 11px; font-size: 12.5px; font-weight: 600; white-space: nowrap; z-index: 1; }
 #word { max-width: 330px; overflow: hidden; text-overflow: ellipsis; }
+#dot { width: 7px; height: 7px; border-radius: 4px; background: var(--sign, #4db4ff); flex: none; }
+[data-state=interrupted] #dot { background: var(--soft); }
+[data-state=thinking] #word { color: transparent; -webkit-background-clip: text; background-image: linear-gradient(105deg, var(--ink) 42%, var(--accent) 50%, var(--ink) 58%); background-size: 300% 100%; animation: words 1.5s infinite linear; }
+@keyframes words { from { background-position: 100% 0; } to { background-position: 0 0; } }
 #label.still { padding-right: 12px; }
 #label.still #stop { display: none; }
 #stop { width: 17px; height: 17px; border-radius: 9px; background: #101116; display: grid; place-items: center; }
@@ -80,12 +108,12 @@ svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColo
 #choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-variant-numeric: tabular-nums; }
 #choice button { height: 36px; border-radius: 18px; }
 #approve { background: #0a6cf0; color: #fff; } #approve:hover { background: #0857c4; }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } [data-state=thinking] #word { color: var(--ink); background: none; } #shine { display: none; } }
 </style>
 </head>
 <body data-state="done">
-<div id="mark" class="piece"><div id="sway"><img id="cloud" alt="" src="data:image/png;base64,@CLOUD@"><img id="dart" alt="" src="data:image/png;base64,@DART@"></div><button id="away" class="leave"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-<div id="label" class="piece glass" role="status"><span id="word"></span><button id="stop"><i></i></button></div>
+<div id="mark" class="piece"><svg id="waves" viewBox="0 0 84 56"><path class="near" d="M66 14a27 27 0 0 1 0 26M18 14a27 27 0 0 0 0 26"/><path class="far" d="M73 9.500a35 35 0 0 1 0 35M11 9.500a35 35 0 0 0 0 35"/></svg><div id="sway"><img id="cloud" alt="" src="data:image/png;base64,@CLOUD@"><div id="shine"></div><img id="dart" alt="" src="data:image/png;base64,@DART@"><div id="badge"><svg class="paused" viewBox="0 0 24 24"><path d="M8 6v12M16 6v12"/></svg><svg class="failed" viewBox="0 0 24 24"><path d="M12 4v10M12 20v0"/></svg><svg class="done" viewBox="0 0 24 24"><path d="M5 12.500l5 5 9-11"/></svg></div></div><button id="away" class="leave"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<div id="label" class="piece glass" role="status"><i id="dot"></i><span id="word"></span><button id="stop"><i></i></button></div>
 <div id="bar" class="piece glass" role="dialog" aria-label="Skydive Linux">
   <input id="entry" autocomplete="off" spellcheck="false">
   <button id="speak" class="round"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/><path class="off" d="M4.500 4l15 16"/></svg></button>
@@ -101,6 +129,7 @@ const $ = id => document.getElementById(id);
 const say = (type, more) => window.webkit?.messageHandlers.skydive.postMessage(JSON.stringify({type, ...more}));
 const [mark, label, bar, ask, hint, answer, entry] = ['mark', 'label', 'bar', 'ask', 'hint', 'answer', 'entry'].map($);
 const GAP = 8;
+$('shine').style.webkitMaskImage = `url(${$('cloud').src})`;
 let occupied = '', side = 'center';
 
 // What leaves stays drawn as it was.
@@ -116,6 +145,10 @@ window.draw = s => {
   $('speak').ariaLabel = $('speak').title = words[s.listening ? 2 : 1];
   const asks = s.pill && s.state === 'asking', shows = s.pill && !asks && !s.bar;
   if (s.pill || s.bar || s.answer != null) document.body.dataset.state = s.pill && !s.bar ? s.state : s.listening ? 'listening' : 'done';
+  // Only what it has just done: at rest it is also "done".
+  const signed = shows && ['paused', 'failed', 'done'].includes(s.state);
+  document.body.classList.toggle('signed', !!(signed || s.finished));
+  document.body.classList.toggle('finished', !!(s.finished && !signed));
   if (s.bar) {
     $('speak').classList.toggle('on', s.listening);
     $('status').firstElementChild.textContent = s.status;
@@ -170,7 +203,11 @@ function place() {
 // The window gets its size only when it is shown, and all of this is measured from its middle.
 addEventListener('resize', place);
 
-window.level = value => { $('cloud').style.transform = `scale(${1 + .2 * Math.min(1, Math.max(0, value))})`; };
+window.level = value => {
+  const loud = Math.min(1, Math.max(0, value));
+  $('cloud').style.transform = `scale(${1 + .2 * loud})`;
+  $('waves').style.setProperty('--level', loud);
+};
 window.focusBar = () => { entry.value = ''; bar.classList.remove('written'); entry.focus(); };
 
 const on = (id, type) => $(id).addEventListener('click', e => { e.stopPropagation(); if (e.isTrusted) say(type); });

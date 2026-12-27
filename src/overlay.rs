@@ -1,5 +1,6 @@
 //! Its own arrow, which leaves the cloud, goes to where it acts and comes back; and a hand-drawn red mark around what the person is
-//! shown or asked about. Nothing there takes the mouse.
+//! shown or asked about. The arrow shows how it goes: a trail on its way, light passing over it while it thinks, and a badge when it
+//! waits or has failed. Nothing there takes the mouse.
 use crate::{
     agent::Mark,
     desktop::kwin::Frame,
@@ -10,10 +11,46 @@ use std::{
     cell::{Cell, RefCell},
     f64::consts::{FRAC_PI_2, PI},
     rc::Rc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const RED: (f64, f64, f64) = (0xe5 as f64 / 255.0, 0x39 as f64 / 255.0, 0x35 as f64 / 255.0);
+
+const AMBER: (f64, f64, f64) = (0xff as f64 / 255.0, 0xb0 as f64 / 255.0, 0x20 as f64 / 255.0);
+const GREEN: (f64, f64, f64) = (0x22 as f64 / 255.0, 0xb0 as f64 / 255.0, 0x6b as f64 / 255.0);
+const SKY: (f64, f64, f64) = (0x4d as f64 / 255.0, 0xb4 as f64 / 255.0, 1.0);
+
+/// So long the way it came stays in the air.
+const TRAIL: Duration = Duration::from_millis(280);
+const SHAKE: Duration = Duration::from_millis(520);
+/// When it has failed it stays where that was, long enough to be seen, before it goes back.
+const STAYS: Duration = Duration::from_millis(1500);
+/// The light goes over it once in this.
+const SHINE: Duration = Duration::from_millis(1500);
+const WORD_WIDTH: i32 = 230;
+
+/// What the arrow shows of how it goes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Look {
+    #[default]
+    Plain,
+    Thinking,
+    Working,
+    Paused,
+    Failed,
+    Done,
+}
+
+impl Look {
+    fn colour(self) -> (f64, f64, f64) {
+        match self {
+            Self::Plain | Self::Thinking | Self::Working => SKY,
+            Self::Paused => AMBER,
+            Self::Failed => RED,
+            Self::Done => GREEN,
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct Overlay(Rc<Inner>);
@@ -31,6 +68,13 @@ struct Inner {
     returns: Cell<bool>,
     moves: Cell<bool>,
     hidden: Cell<bool>,
+    look: Cell<Look>,
+    /// What it does, beside the arrow.
+    word: RefCell<String>,
+    failed: Cell<Option<Instant>>,
+    trail: RefCell<Vec<((f64, f64), Instant)>>,
+    born: Instant,
+    ticks: Cell<u32>,
 }
 
 fn picture(bytes: &'static [u8]) -> Option<gdk_pixbuf::Pixbuf> {
@@ -61,6 +105,12 @@ impl Overlay {
             returns: Cell::new(false),
             moves: Cell::new(false),
             hidden: Cell::new(false),
+            look: Cell::default(),
+            word: RefCell::default(),
+            failed: Cell::default(),
+            trail: RefCell::default(),
+            born: Instant::now(),
+            ticks: Cell::default(),
         });
         let drawn = Rc::downgrade(&inner);
         window.connect_draw(move |_, c| {
@@ -95,6 +145,7 @@ impl Overlay {
             ..mark
         };
         inner.returns.set(false);
+        inner.failed.set(None);
         let at = mark.pointer.or(mark.frame.map(|f| (f.0 + f.2 / 2.0, f.1 + f.3 / 2.0)));
         if let Some(monitor) = shell::monitor_at(at) {
             let screen = shell::frame_of(&monitor);
@@ -103,6 +154,7 @@ impl Overlay {
                 inner.window.hide();
                 shell::set_monitor(&inner.window, &monitor, Place::Whole);
                 inner.arrow.set(None);
+                inner.trail.borrow_mut().clear();
             }
         }
         if mark.pointer.is_none() {
@@ -127,6 +179,23 @@ impl Overlay {
                 self.0.redraw();
             }
             None => self.show(None),
+        }
+    }
+
+    /// How it goes, and in a word or two what it does.
+    pub fn set_look(&self, look: Look, word: &str) {
+        let inner = &self.0;
+        let was = inner.look.replace(look);
+        if was == look && *inner.word.borrow() == word {
+            return;
+        }
+        inner.word.replace(word.to_owned());
+        let is_out = inner.arrow.get().is_some();
+        if was != look {
+            inner.failed.set((look == Look::Failed && is_out).then(Instant::now));
+        }
+        if is_out {
+            inner.go();
         }
     }
 
@@ -170,6 +239,8 @@ impl Inner {
         self.returns.set(false);
         self.mark.replace(None);
         self.arrow.set(None);
+        self.failed.set(None);
+        self.trail.borrow_mut().clear();
         self.window.hide();
     }
 
@@ -200,28 +271,58 @@ impl Inner {
         }
     }
 
-    /// Only while the arrow is on its way: the rest of the time nothing is drawn again.
+    /// Whether anything but the arrow itself may move: not where the person has turned that off, nor without a compositor, where the shape
+    /// of the window would have to follow.
+    fn is_lively(&self) -> bool {
+        shell::is_composited(&self.window) && gtk::Settings::default().is_none_or(|s| s.is_gtk_enable_animations())
+    }
+
+    /// How long ago it failed, while it still stays there.
+    fn failing(&self) -> Option<Duration> {
+        self.failed.get().map(|at| at.elapsed()).filter(|t| *t < STAYS)
+    }
+
+    /// Only while something moves: the rest of the time nothing is drawn again.
     fn step(&self) -> glib::ControlFlow {
         let to = self.mark.borrow().as_ref().and_then(|m| m.pointer);
         let (Some(to), Some(at)) = (to, self.arrow.get()) else {
             self.moves.set(false);
             return glib::ControlFlow::Break;
         };
+        let is_lively = self.is_lively();
         let left = (to.0 - at.0, to.1 - at.1);
+        let stays = self.failing().is_some();
         let has_come = left.0.hypot(left.1) < 0.6;
-        self.arrow.set(Some(if has_come { to } else { (at.0 + left.0 * 0.28, at.1 + left.1 * 0.28) }));
-        self.redraw();
         // The last points of the way back are inside the cloud.
-        if self.returns.get() && left.0.hypot(left.1) < 6.0 {
+        if self.returns.get() && !stays && left.0.hypot(left.1) < 6.0 {
             self.leave();
             self.moves.set(false);
             return glib::ControlFlow::Break;
         }
-        if has_come {
-            self.moves.set(false);
-            return glib::ControlFlow::Break;
+        if !stays && at != to {
+            self.arrow.set(Some(if has_come { to } else { (at.0 + left.0 * 0.28, at.1 + left.1 * 0.28) }));
+            if is_lively {
+                self.trail.borrow_mut().push((at, Instant::now()));
+            }
         }
-        glib::ControlFlow::Continue
+        let had_trail = !self.trail.borrow().is_empty();
+        self.trail.borrow_mut().retain(|(_, when)| when.elapsed() < TRAIL);
+        if at != to || stays || had_trail {
+            self.redraw();
+            return glib::ControlFlow::Continue;
+        }
+        if self.look.get() == Look::Thinking && is_lively {
+            self.ticks.set(self.ticks.get().wrapping_add(1));
+            // Half as often, and only where the arrow is: it may think for long.
+            if !self.hidden.get() && self.ticks.get() % 2 == 0 {
+                let screen = self.screen.get();
+                self.window.queue_draw_area((at.0 - screen.0) as i32 - 17, (at.1 - screen.1) as i32 - 15, 50, 50);
+            }
+            return glib::ControlFlow::Continue;
+        }
+        self.redraw();
+        self.moves.set(false);
+        glib::ControlFlow::Break
     }
 
     fn draw(&self, c: &cairo::Context) -> Result<(), cairo::Error> {
@@ -251,7 +352,12 @@ impl Inner {
             }
         }
         if let Some((x, y)) = self.arrow.get() {
-            let (px, py) = (x - screen.0, y - screen.1);
+            let look = self.look.get();
+            let failing = self.failing();
+            let shaken = failing.filter(|_| self.is_lively()).map_or(0.0, shake);
+            let (px, py) = (x - screen.0 + shaken, y - screen.1);
+            let trail: Vec<_> = self.trail.borrow().iter().map(|((x, y), _)| (x - screen.0 + 8.0, y - screen.1 + 8.0)).chain([(px + 8.0, py + 8.0)]).collect();
+            draw_trail(c, &trail)?;
             if mark.picture == "click" {
                 c.new_path();
                 c.arc(px, py, 11.0, 0.0, 2.0 * PI);
@@ -267,13 +373,138 @@ impl Inner {
                 c.save()?;
                 c.translate(px - 16.0, py - 14.0);
                 c.scale(0.5, 0.5);
+                c.push_group();
                 c.set_source_pixbuf(pointer, 0.0, 0.0);
                 c.paint()?;
+                if look == Look::Thinking && self.is_lively() {
+                    let along = (self.born.elapsed().as_secs_f64() / SHINE.as_secs_f64()).fract() * 150.0 - 30.0;
+                    let light = cairo::LinearGradient::new(along - 20.0, along - 20.0, along + 20.0, along + 20.0);
+                    light.add_color_stop_rgba(0.0, SKY.0, SKY.1, SKY.2, 0.0);
+                    light.add_color_stop_rgba(0.5, 0.86, 0.95, 1.0, 0.95);
+                    light.add_color_stop_rgba(1.0, SKY.0, SKY.1, SKY.2, 0.0);
+                    c.set_operator(cairo::Operator::Atop);
+                    c.set_source(&light)?;
+                    c.paint()?;
+                }
+                c.pop_group_to_source()?;
+                c.paint()?;
                 c.restore()?;
+            }
+            draw_badge(c, look, px + 20.0, py + 20.0)?;
+            let word = self.word.borrow();
+            if !word.is_empty() && look != Look::Plain && (!self.returns.get() || failing.is_some()) {
+                self.draw_word(c, look, &word, (px, py), (screen.2, screen.3))?;
             }
         }
         Ok(())
     }
+
+    /// Under the arrow, or over it at the lower edge of the screen.
+    fn draw_word(&self, c: &cairo::Context, look: Look, word: &str, (px, py): (f64, f64), screen: (f64, f64)) -> Result<(), cairo::Error> {
+        let layout = self.window.create_pango_layout(None);
+        layout.set_markup(&format!("<span foreground=\"white\">{}</span>", glib::markup_escape_text(word)));
+        layout.set_font_description(Some(&gtk::pango::FontDescription::from_string("Inter, sans-serif 600 12.5px")));
+        layout.set_width(WORD_WIDTH * gtk::pango::SCALE);
+        layout.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        layout.set_single_paragraph_mode(true);
+        let (text, height) = layout.pixel_size();
+        let (width, tall) = (f64::from(text) + 35.0, 26.0);
+        let (left, top) = word_place((px, py), (width, tall), screen);
+        c.set_source_rgba(1.0, 1.0, 1.0, 0.24);
+        round(c, left - 0.5, top - 0.5, width + 1.0, tall + 1.0, tall / 2.0 + 0.5);
+        c.fill()?;
+        c.set_source_rgba(0x14 as f64 / 255.0, 0x16 as f64 / 255.0, 0x1c as f64 / 255.0, 0.96);
+        round(c, left, top, width, tall, tall / 2.0);
+        c.fill()?;
+        let (r, g, b) = look.colour();
+        c.set_source_rgb(r, g, b);
+        c.new_path();
+        c.arc(left + 13.5, top + tall / 2.0, 3.5, 0.0, 2.0 * PI);
+        c.fill()?;
+        gtk::render_layout(&self.window.style_context(), c, left + 23.0, top + (tall - f64::from(height)) / 2.0, &layout);
+        Ok(())
+    }
+}
+
+fn word_place((px, py): (f64, f64), (width, tall): (f64, f64), screen: (f64, f64)) -> (f64, f64) {
+    let left = (px + 6.0).clamp(8.0, (screen.0 - width - 8.0).max(8.0));
+    let under = py + 34.0;
+    (left, if under + tall + 8.0 <= screen.1 { under } else { (py - tall - 12.0).max(8.0) })
+}
+
+/// To the sides, less and less.
+fn shake(since: Duration) -> f64 {
+    let along = since.as_secs_f64() / SHAKE.as_secs_f64();
+    if along >= 1.0 { 0.0 } else { (along * 6.0 * PI).sin() * 7.0 * (1.0 - along) }
+}
+
+/// As that of a plane, thin where it is old.
+fn draw_trail(c: &cairo::Context, points: &[(f64, f64)]) -> Result<(), cairo::Error> {
+    let (Some(first), Some(last)) = (points.first(), points.last()) else { return Ok(()) };
+    if points.len() < 2 || (last.0 - first.0).hypot(last.1 - first.1) < 4.0 {
+        return Ok(());
+    }
+    for (wide, (r, g, b), strength) in [(6.5, SKY, 0.42), (2.6, (1.0, 1.0, 1.0), 0.85)] {
+        let light = cairo::LinearGradient::new(first.0, first.1, last.0, last.1);
+        light.add_color_stop_rgba(0.0, r, g, b, 0.0);
+        light.add_color_stop_rgba(1.0, r, g, b, strength);
+        let side = |i: usize, sign: f64| {
+            let (from, to) = (points[i.saturating_sub(1)], points[(i + 1).min(points.len() - 1)]);
+            let (x, y) = (to.0 - from.0, to.1 - from.1);
+            let (length, half) = (x.hypot(y).max(0.001), sign * wide * i as f64 / (points.len() - 1) as f64);
+            (points[i].0 - y / length * half, points[i].1 + x / length * half)
+        };
+        c.new_path();
+        for (x, y) in (0..points.len()).map(|i| side(i, 1.0)).chain((0..points.len()).rev().map(|i| side(i, -1.0))) {
+            c.line_to(x, y);
+        }
+        c.close_path();
+        c.set_source(&light)?;
+        c.fill()?;
+    }
+    Ok(())
+}
+
+/// What needs no word: two bars, an exclamation mark, a tick.
+fn draw_badge(c: &cairo::Context, look: Look, x: f64, y: f64) -> Result<(), cairo::Error> {
+    if !matches!(look, Look::Paused | Look::Failed | Look::Done) {
+        return Ok(());
+    }
+    let (r, g, b) = look.colour();
+    for (radius, (r, g, b)) in [(9.5, (1.0, 1.0, 1.0)), (8.0, (r, g, b))] {
+        c.new_path();
+        c.arc(x, y, radius, 0.0, 2.0 * PI);
+        c.set_source_rgb(r, g, b);
+        c.fill()?;
+    }
+    c.set_line_cap(cairo::LineCap::Round);
+    c.set_line_join(cairo::LineJoin::Round);
+    c.set_line_width(2.1);
+    c.new_path();
+    match look {
+        Look::Paused => {
+            // White is hard to see on amber.
+            c.set_source_rgb(0.16, 0.11, 0.0);
+            for side in [-2.3, 2.3] {
+                c.move_to(x + side, y - 3.0);
+                c.line_to(x + side, y + 3.0);
+            }
+        }
+        Look::Failed => {
+            c.set_source_rgb(1.0, 1.0, 1.0);
+            c.move_to(x, y - 4.0);
+            c.line_to(x, y + 0.7);
+            c.move_to(x, y + 4.0);
+            c.line_to(x, y + 4.0);
+        }
+        _ => {
+            c.set_source_rgb(1.0, 1.0, 1.0);
+            c.move_to(x - 3.4, y + 0.2);
+            c.line_to(x - 0.9, y + 2.8);
+            c.line_to(x + 3.6, y - 2.6);
+        }
+    }
+    c.stroke()
 }
 
 fn sketch_padding(w: f64, h: f64) -> (f64, f64) {
@@ -359,7 +590,27 @@ fn round(c: &cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
 
 #[cfg(test)]
 mod tests {
-    use super::sketch_points;
+    use super::{shake, sketch_points, word_place, SHAKE};
+    use std::time::Duration;
+
+    #[test]
+    fn the_word_stays_on_the_screen_and_off_the_arrow() {
+        let (size, screen) = ((200.0, 26.0), (1280.0, 800.0));
+        for at in [(0.0, 0.0), (640.0, 400.0), (1279.0, 10.0), (1279.0, 799.0), (3.0, 799.0)] {
+            let (left, top) = word_place(at, size, screen);
+            assert!(left >= 8.0 && left + size.0 <= screen.0 - 8.0, "{at:?}");
+            assert!(top >= 8.0 && top + size.1 <= screen.1 - 8.0, "{at:?}");
+            assert!(top >= at.1 + 30.0 || top + size.1 <= at.1, "{at:?}");
+        }
+    }
+
+    #[test]
+    fn it_shakes_once_and_then_stands_still() {
+        let most = (0..52).map(|i| shake(Duration::from_millis(i * 10)).abs()).fold(0.0, f64::max);
+        assert!(most > 4.0 && most < 8.0);
+        assert_eq!(shake(SHAKE), 0.0);
+        assert_eq!(shake(SHAKE * 2), 0.0);
+    }
 
     #[test]
     fn sketch_points_is_deterministic_and_wraps_box() {
