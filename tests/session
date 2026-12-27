@@ -2,6 +2,10 @@
 # Starts a private desktop, with nothing of the person's, and runs a command in it.
 #   tests/session xfwm4|marco|metacity|openbox|i3|muffin|kwin_x11|sway|labwc|kwin_wayland|gnome COMMAND...
 set -eu
+# The program stops when the person takes the mouse, and would see the real one of whoever runs this.
+if [ -z "${SESSION_APART:-}" ] && [ -d /dev/input ] && bwrap --dev-bind / / --tmpfs /dev/input true 2>/dev/null; then
+  SESSION_APART=1 exec bwrap --dev-bind / / --tmpfs /dev/input "$0" "$@"
+fi
 kind=$1; shift
 dir=$(mktemp -d)
 export XDG_RUNTIME_DIR="$dir" XDG_CACHE_HOME="$dir/cache" XDG_CONFIG_HOME="$dir/config" XDG_STATE_HOME="$dir/state" NO_AT_BRIDGE=0 GTK_MODULES=gail:atk-bridge LIBGL_ALWAYS_SOFTWARE=1 SESSION_KIND="$kind"
@@ -45,6 +49,7 @@ wireplumber >> "$XDG_RUNTIME_DIR/log-pipewire" 2>&1 &
 gnome-shell --unsafe-mode --headless --virtual-monitor 1280x800 --wayland > "$XDG_RUNTIME_DIR/log" 2>&1 &
 desktop=$!
 for i in $(seq 60); do gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.freedesktop.DBus.Peer.Ping > /dev/null 2>&1 && break; sleep 0.5; done
+# The first of the two it makes; the other is for itself.
 export WAYLAND_DISPLAY=wayland-0 DISPLAY=":$(ls /tmp/.X11-unix | sort | head -1 | tr -d X)" XAUTHORITY="$(ls "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.*)"
 gsettings set org.gnome.mutter center-new-windows true
 # Before GNOME 48 the shortcuts are its work.
@@ -82,6 +87,10 @@ kill -0 "$desktop" || { cat "$XDG_RUNTIME_DIR/log"; exit 1; }
 result=0
 "$@" || result=$?
 kill "$desktop" ${server:-} 2>/dev/null || true
+# Gone altogether, with its display, before another one may start.
+for i in $(seq 50); do kill -0 "$desktop" 2>/dev/null || break; sleep 0.1; done
+kill -9 "$desktop" 2>/dev/null || true
+wait "$desktop" 2>/dev/null || true
 exit $result
 END
 result=0

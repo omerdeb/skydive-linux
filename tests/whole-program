@@ -71,8 +71,13 @@ def other(name, **arguments):
     """KWin takes keys from no test program; there a second Skydive, that is told what to press, is the person."""
     asks = [{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}]
     env = {**os.environ, "XDG_CONFIG_HOME": tempfile.mkdtemp()}
-    done = subprocess.run([program, "--mcp"], input="".join(json.dumps(a) + "\n" for a in asks), capture_output=True, text=True, env=env, timeout=20)
-    return json.loads(done.stdout.splitlines()[0])["result"]["content"]
+    with subprocess.Popen([program, "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env) as played:
+        played.stdin.write("".join(json.dumps(a) + "\n" for a in asks))
+        played.stdin.flush()
+        said = json.loads(played.stdout.readline())["result"]["content"]
+        # KWin drops what a program that is gone had still asked for.
+        time.sleep(0.5)
+    return said
 
 
 def shot(name):
