@@ -126,18 +126,21 @@ impl Link {
 
     fn screens(&self) -> Result<Vec<Screen>, String> {
         let all = randr::get_monitors(&self.x, self.root, true).ok().and_then(|c| c.reply().ok()).map(|r| r.monitors).unwrap_or_default();
+        let whole = self.x.get_geometry(self.root).map_err(say)?.reply().map_err(say)?;
+        // No further than there is something: a server may tell of a larger monitor, and refuses a picture of what is not there.
+        let within = |at: i16, long: u16, whole: u16| (at.max(0) as f64, (at as i32 + long as i32).min(whole as i32) - at.max(0) as i32);
         let mut screens: Vec<Screen> = all
             .iter()
-            .filter(|m| m.width > 0 && m.height > 0)
-            .map(|m| Screen {
+            .map(|m| (m, within(m.x, m.width, whole.width), within(m.y, m.height, whole.height)))
+            .filter(|(_, (_, w), (_, h))| *w > 0 && *h > 0)
+            .map(|(m, (x, w), (y, h))| Screen {
                 name: self.x.get_atom_name(m.name).ok().and_then(|c| c.reply().ok()).map(|r| String::from_utf8_lossy(&r.name).into_owned()).unwrap_or_default(),
-                frame: Frame(m.x as f64, m.y as f64, m.width as f64, m.height as f64),
+                frame: Frame(x, y, w as f64, h as f64),
                 primary: m.primary,
             })
             .collect();
         if screens.is_empty() {
-            let all = self.x.get_geometry(self.root).map_err(say)?.reply().map_err(say)?;
-            screens.push(Screen { name: "X11".into(), frame: Frame(0.0, 0.0, all.width as f64, all.height as f64), primary: true });
+            screens.push(Screen { name: "X11".into(), frame: Frame(0.0, 0.0, whole.width as f64, whole.height as f64), primary: true });
         }
         Ok(screens)
     }

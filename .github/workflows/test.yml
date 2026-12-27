@@ -43,7 +43,7 @@ jobs:
           - { kind: metacity, way: x11, install: metacity }
           - { kind: openbox, way: x11, install: openbox }
           - { kind: i3, way: x11, install: i3-wm, flags: tiles }
-          - { kind: sway, way: wlr, install: sway }
+          - { kind: sway, way: wlr, install: sway libcap2-bin }
           - { kind: labwc, way: wlr, install: labwc, flags: places-unknown }
     name: ${{ matrix.kind }}
     steps:
@@ -54,6 +54,8 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends ${{ matrix.install }} xvfb x11-xkb-utils xkb-data xdotool wtype grim imagemagick dbus dbus-daemon at-spi2-core python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0 fonts-dejavu-core libgtk-layer-shell0 libwebkit2gtk-4.1-0 librsvg2-common libxkbcommon0 libvulkan1 libgomp1 pulseaudio-utils procps
           useradd -m tester && chmod +x bin/skydive-linux
+          # It may ask for more time than others, which a container does not allow.
+          if [ "${{ matrix.kind }}" = sway ]; then setcap -r /usr/bin/sway || true; fi
           su tester -c "tests/session ${{ matrix.kind }} tests/every-desktop $PWD/bin/skydive-linux ${{ matrix.way }} ${{ matrix.flags }}"
           su tester -c "tests/session ${{ matrix.kind }} tests/whole-program $PWD/bin/skydive-linux"
 
