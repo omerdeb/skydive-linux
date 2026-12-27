@@ -24,7 +24,7 @@ Watch the film with sound: [English](docs/demo.mp4) · [Türkçe](docs/demo-tr.m
 
 ## Things to ask for
 
-- "Find me a clean used car under ten thousand and write to the seller."
+- "Find me a clean car under ten thousand and write to the seller."
 - "Add my passport and the charger to the packing list."
 - "Open my holiday folder and put it on the left half."
 - "Turn the music down and open the weather."
