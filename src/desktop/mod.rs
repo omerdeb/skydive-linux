@@ -37,6 +37,18 @@ pub fn is_desktop(name: &str) -> bool {
     std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_ascii_uppercase().contains(name)
 }
 
+/// Whether there is something now that only the person may answer: the lock of the screen, or a password asked for by the desktop
+/// itself, which on GNOME and Cinnamon is no window of its own.
+pub(crate) async fn may_act(bus: &zbus::Connection) -> Result<(), String> {
+    if is_locked(bus).await {
+        return Err("Ekran kilitli.".into());
+    }
+    if ["GNOME", "CINNAMON", "BUDGIE"].iter().any(|d| is_desktop(d)) && tokio::task::spawn_blocking(access::shell_asks_password).await.unwrap_or(false) {
+        return Err("Sistem şifre soruyor. Bunu yalnız siz yanıtlayabilirsiniz.".into());
+    }
+    Ok(())
+}
+
 /// Whether the person has locked the screen. Each desktop has its own name for who knows; nobody is started only to be asked.
 pub(crate) async fn is_locked(bus: &zbus::Connection) -> bool {
     const KNOW: [(&str, &str); 5] = [
@@ -233,6 +245,7 @@ impl DesktopController {
             Way::Kwin(kwin) => kwin.observe().await?,
             Way::Plain(plain) => plain.observe().await?,
             Way::Portal(portal) => {
+                portal.may_act().await?;
                 let frame = portal.capture_frame(may_ask).await?;
                 let tree = tokio::task::spawn_blocking(access::inspect_active_ui).await.ok().flatten();
                 // On Wayland a program knows only the places inside its own window, and GNOME does not say where that is.

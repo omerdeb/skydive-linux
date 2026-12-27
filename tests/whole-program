@@ -17,6 +17,8 @@ here = os.path.dirname(os.path.abspath(__file__))
 log = tempfile.mktemp()
 open(log, "w").close()
 sway = os.environ["SESSION_KIND"] in ("sway", "labwc")
+gnome = os.environ["SESSION_KIND"] == "gnome"
+person = os.path.join(here, "gnome-person")
 shots = os.environ.get("SHOTS")
 asked, failed = [], []
 
@@ -66,12 +68,14 @@ def check(name, good):
 def shot(name):
     if shots:
         file = os.path.join(shots, name + ".png")
-        subprocess.run(["grim", file] if sway else ["import", "-window", "root", file], check=False)
+        subprocess.run(["grim", file] if sway else [person, "shot", file] if gnome else ["import", "-window", "root", file], check=False)
 
 
 def keys(*what):
     """As the person presses them. A compositor without a keyboard has nobody to press them, and is asked for what they start."""
-    if sway:
+    if gnome:
+        subprocess.run([person, "key", *what], check=True)
+    elif sway:
         subprocess.run(["wtype", *what], check=True)
     else:
         subprocess.run(["xdotool", *what], check=True)
@@ -81,7 +85,7 @@ def call():
     if sway:
         subprocess.run([program, "--talk"], check=True)
     else:
-        keys("key", "ctrl+alt+space")
+        keys(*(["29+56+57"] if gnome else ["key", "ctrl+alt+space"]))
 
 
 model = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Model)
@@ -93,18 +97,29 @@ with open(os.path.join(folder, "config.toml"), "w") as f:
 
 fixture = subprocess.Popen([sys.executable, os.path.join(here, "window.py"), log])
 wait(lambda: "ready" in lines(), 20)
+if gnome:
+    time.sleep(1)
+    subprocess.run([person, "desk"], check=True)
 skydive = subprocess.Popen([program])
 try:
     time.sleep(4)
+    if gnome:
+        # It asks once whether the program may have the shortcut.
+        shot("0-asks")
+        subprocess.run([person, "click", "842", "333"], check=True)
     check("runs", skydive.poll() is None)
     call()
     time.sleep(1.5)
     shot("1-bar")
-    keys("type", "--delay", "30", "pencereyi goster ve yaz") if not sway else keys("pencereyi goster ve yaz")
+    # "goster" with the keys of a US keyboard.
+    keys(*"34 24 31 20 18 19".split()) if gnome else keys("pencereyi goster ve yaz") if sway else keys("type", "--delay", "30", "pencereyi goster ve yaz")
     time.sleep(0.5)
     shot("2-written")
     check("what is written goes to the bar", not any("goster" in l for l in lines()))
-    keys("key", "Return") if not sway else keys("-k", "Return")
+    keys("28") if gnome else keys("-k", "Return") if sway else keys("key", "Return")
+    if gnome:
+        subprocess.run([person, "share"], check=True)
+        shot("2-shared")
     check("the model is asked", wait(lambda: asked))
     time.sleep(1.0)
     shot("3-works")

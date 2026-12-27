@@ -216,6 +216,47 @@ pub fn press(pid: i32, title: &str, origin: Option<(i32, i32)>, element: &UiElem
     run_inspector(&[pid.to_string(), title.to_owned(), x, y, element]) == Some(true)
 }
 
+/// The desktop itself asks for a password: an authentication, a Wi-Fi key or a keyring, drawn by the shell and not in a window.
+pub fn shell_asks_password() -> bool {
+    run_inspector(&["prompt".into()]) == Some(true)
+}
+
+unsafe fn find_prompt() -> bool {
+    atspi_init();
+    atspi_set_timeout(250, 500);
+    let root = atspi_get_desktop(0);
+    if root.is_null() {
+        return false;
+    }
+    let start = Instant::now();
+    let apps = (0..atspi_accessible_get_child_count(root, null_mut()).clamp(0, 60)).map(|i| atspi_accessible_get_child_at_index(root, i, null_mut()));
+    let mut stack: Vec<_> = apps.filter(|app| !app.is_null() && is_shell(&read_c_string(atspi_accessible_get_name(*app, null_mut())))).collect();
+    let shells = stack.len();
+    let mut seen = 0;
+    while let Some(node) = stack.pop() {
+        seen += 1;
+        if seen > 3000 || start.elapsed() > Duration::from_millis(1500) {
+            break;
+        }
+        let states = atspi_accessible_get_state_set(node);
+        // The program itself is nowhere; what is in it is shown or not.
+        if seen > shells && (states.is_null() || atspi_state_set_contains(states, AtspiStateType_ATSPI_STATE_SHOWING) == 0) {
+            continue;
+        }
+        if atspi_accessible_get_role(node, null_mut()) == AtspiRole_ATSPI_ROLE_PASSWORD_TEXT {
+            return true;
+        }
+        let children = (0..atspi_accessible_get_child_count(node, null_mut()).clamp(0, 400)).map(|i| atspi_accessible_get_child_at_index(node, i, null_mut()));
+        stack.extend(children.filter(|c| !c.is_null()));
+    }
+    false
+}
+
+/// The panels and the desktop itself, which say at all times that they are in front.
+fn is_shell(app: &str) -> bool {
+    matches!(app, "gnome-shell" | "cinnamon" | "Cinnamon" | "budgie-wm")
+}
+
 fn run_inspector<T: serde::de::DeserializeOwned>(args: &[String]) -> Option<T> {
     let exe = std::env::current_exe().ok()?;
     let output = Command::new("timeout")
@@ -234,6 +275,9 @@ fn run_inspector<T: serde::de::DeserializeOwned>(args: &[String]) -> Option<T> {
 }
 
 pub fn inspect_worker(args: &[String]) {
+    if args.first().is_some_and(|a| a == "prompt") {
+        return println!("{}", unsafe { find_prompt() });
+    }
     let number = |i: usize| args.get(i).and_then(|a| a.parse::<i32>().ok());
     let wanted = number(0).map(|pid| (pid, args.get(1).cloned().unwrap_or_default()));
     let origin = number(2).zip(number(3));
@@ -312,6 +356,7 @@ unsafe fn inspect_tree(wanted: Option<(i32, String)>, origin: Option<(i32, i32)>
     let mut fallback_app = String::new();
     let mut fallback_window = String::new();
     let mut fallback_win_node: *mut AtspiAccessible = null_mut();
+    let mut fallback_is_shell = false;
 
     for i in 0..app_count {
         if start.elapsed() > Duration::from_millis(800) {
@@ -346,13 +391,16 @@ unsafe fn inspect_tree(wanted: Option<(i32, String)>, origin: Option<(i32, i32)>
             }
             let title = read_c_string(atspi_accessible_get_name(win_node, null_mut()));
             let is_wanted = wanted.as_ref().is_some_and(|(_, t)| !t.is_empty() && title == *t);
-            if is_wanted || atspi_state_set_contains(states, AtspiStateType_ATSPI_STATE_ACTIVE) != 0 {
+            let is_shell = is_shell(&app_name);
+            if is_wanted || (!is_shell && atspi_state_set_contains(states, AtspiStateType_ATSPI_STATE_ACTIVE) != 0) {
                 active_app = app_name.clone();
                 active_window = title;
                 active_win_node = win_node;
                 break;
             }
-            if fallback_win_node.is_null() && !title.is_empty() {
+            // Of a shell only when there is nothing else.
+            if (fallback_win_node.is_null() && !title.is_empty()) || (!is_shell && !title.is_empty() && fallback_is_shell) {
+                fallback_is_shell = is_shell;
                 fallback_app = app_name.clone();
                 fallback_window = title;
                 fallback_win_node = win_node;

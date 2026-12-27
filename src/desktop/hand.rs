@@ -183,6 +183,21 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
     }
 }
 
+/// The keys of the person as the compositor tells every program.
+pub(super) fn keymap_of_person() -> Option<Keymap> {
+    let connection = Connection::connect_to_env().ok()?;
+    let (globals, mut queue) = registry_queue_init::<State>(&connection).ok()?;
+    let handle = queue.handle();
+    let seat: wl_seat::WlSeat = globals.bind(&handle, 1..=1, ()).ok()?;
+    let mut state = State::default();
+    seat.get_keyboard(&handle, ());
+    // Twice: a compositor may answer the first question before it has read the second.
+    for _ in 0..2 {
+        queue.roundtrip(&mut state).ok()?;
+    }
+    state.keymap
+}
+
 pub(super) fn read_keymap(fd: impl AsFd, size: usize) -> Option<String> {
     use std::os::unix::fs::FileExt;
     let file = std::fs::File::from(fd.as_fd().try_clone_to_owned().ok()?);

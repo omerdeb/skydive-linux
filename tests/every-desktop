@@ -135,6 +135,17 @@ try:
     if "places-unknown" not in sys.argv:
         check("puts it on the left half", lambda: act("window", work="halfLeft") == "Done." or "not done")
     check("closes", lambda: act("window", work="close") and wait(lambda all: "closed" in all))
+    if way == "portal":
+
+        def refuses():
+            subprocess.run([os.path.join(here, "gnome-person"), "ask"], check=True)
+            try:
+                act("type_text", text="x")
+            except RuntimeError as why:
+                return "ifre" in str(why) or str(why)
+            return "typed"
+
+        check("leaves a password to the person", refuses)
 finally:
     fixture.kill()
     server.kill()

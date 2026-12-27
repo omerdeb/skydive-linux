@@ -119,9 +119,7 @@ impl Plain {
         }
         let bus = self.0.bus.get_or_try_init(zbus::Connection::session).await;
         if let Ok(bus) = bus {
-            if super::is_locked(bus).await {
-                return Err("Ekran kilitli.".into());
-            }
+            super::may_act(bus).await?;
         }
         Ok(desktop)
     }

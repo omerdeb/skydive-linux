@@ -2,7 +2,7 @@
 //! Self-framing PNG stream decoding adapted from lymvista/DeskDive (MIT OR Apache-2.0).
 
 use crate::desktop::{
-    clipboard, keymap, keys,
+    clipboard, hand, keymap, keys,
     kwin::{covered, Cover, Covered, Curtain},
 };
 use base64::Engine;
@@ -110,6 +110,13 @@ impl WaylandPortal {
         }
     }
 
+    pub(super) async fn may_act(&self) -> Result<(), String> {
+        match Connection::session().await {
+            Ok(bus) => super::may_act(&bus).await,
+            Err(_) => Ok(()),
+        }
+    }
+
     pub fn is_connected(&self) -> bool {
         self.connected.load(Ordering::Relaxed)
     }
@@ -135,6 +142,14 @@ impl WaylandPortal {
                 *w = Some(tok.clone());
             }
             (self.on_token)(tok);
+        }
+        // GNOME makes the mouse and the keyboard of the session when they are first used, and programs that hear of them only then miss
+        // what comes right after. So first a movement to nowhere, and Shift alone, which writes nothing.
+        let nothing: HashMap<&str, Value<'_>> = HashMap::new();
+        let (bus, path) = (&session.bus, &session.session_path);
+        let _ = bus.call_method(Some(PORTAL_SERVICE), PORTAL_PATH, Some(REMOTE_DESKTOP), "NotifyPointerMotion", &(path, &nothing, 0f64, 0f64)).await;
+        for state in [1u32, 0] {
+            let _ = bus.call_method(Some(PORTAL_SERVICE), PORTAL_PATH, Some(REMOTE_DESKTOP), "NotifyKeyboardKeycode", &(path, &nothing, hand::LEFT_SHIFT as i32, state)).await;
         }
         *guard = Some(session);
         self.connected.store(true, Ordering::Relaxed);
@@ -243,6 +258,7 @@ impl WaylandPortal {
     }
 
     pub async fn click(&self, nx: f64, ny: f64, button: &str, double: bool) -> Result<(), String> {
+        self.may_act().await?;
         self.connect().await?;
         let (bus, session, stream) = self.session_tuple().await?;
         let (x, y) = keys::denormalize(nx, ny, stream.logical_w, stream.logical_h);
@@ -288,6 +304,7 @@ impl WaylandPortal {
     }
 
     pub async fn drag(&self, x1: f64, y1: f64, x2: f64, y2: f64) -> Result<(), String> {
+        self.may_act().await?;
         self.connect().await?;
         let (bus, session, stream) = self.session_tuple().await?;
         let (sx, sy) = keys::denormalize(x1, y1, stream.logical_w, stream.logical_h);
@@ -341,6 +358,7 @@ impl WaylandPortal {
     }
 
     pub async fn scroll(&self, nx: f64, ny: f64, dx: i32, dy: i32) -> Result<(), String> {
+        self.may_act().await?;
         self.connect().await?;
         let (bus, session, stream) = self.session_tuple().await?;
         let (x, y) = keys::denormalize(nx, ny, stream.logical_w, stream.logical_h);
@@ -380,6 +398,7 @@ impl WaylandPortal {
     }
 
     pub async fn press_keys(&self, raw_keys: &[String]) -> Result<(), String> {
+        self.may_act().await?;
         self.connect().await?;
         let tokens = keys::expand_key_tokens(raw_keys);
         if tokens.is_empty() {
@@ -435,18 +454,22 @@ impl WaylandPortal {
     }
 
     pub async fn type_text(&self, text: &str, active_app: &str, paste: bool) -> Result<(), String> {
+        self.may_act().await?;
         self.connect().await?;
         if text.is_empty() {
             return Ok(());
         }
-        let as_keys = text.chars().count() <= 60 && !text.chars().any(char::is_control);
-        if as_keys && !paste {
+        // GNOME leaves out, without a word, the letters that the layout that is on does not have.
+        let letters = text.to_owned();
+        let has_keys = !text.chars().any(char::is_control)
+            && tokio::task::spawn_blocking(move || hand::keymap_of_person().is_some_and(|m| m.has_everywhere(&letters))).await.unwrap_or(false);
+        if has_keys && !paste && text.chars().count() <= 60 {
             return self.type_via_keysyms(text).await;
         }
         let combo = if keys::is_terminal_app(active_app) { "ctrl+shift+v" } else { "ctrl+v" };
         let pasted = clipboard::pasting(text, self.press_keys(&[combo.into()])).await;
         // Without a clipboard; but a new line sent as a key could send a message.
-        if pasted.is_err() && !text.chars().any(char::is_control) {
+        if pasted.is_err() && has_keys {
             return self.type_via_keysyms(text).await;
         }
         pasted

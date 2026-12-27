@@ -109,6 +109,12 @@ impl Keymap {
         })
     }
 
+    /// Whether every layout of the person has all of these, so that it does not matter which one is on.
+    pub fn has_everywhere(&self, text: &str) -> bool {
+        let count = unsafe { (self.xkb.xkb_keymap_num_layouts)(self.map) };
+        count > 0 && text.chars().all(|c| (0..count).all(|l| self.find(keysym(c), l).is_some()))
+    }
+
     fn find(&self, symbol: u32, layout: u32) -> Option<Stroke> {
         let more = more()?;
         let mut best: Option<Stroke> = None;
