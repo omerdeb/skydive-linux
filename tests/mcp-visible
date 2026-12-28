@@ -70,6 +70,33 @@ def mouse():
     return subprocess.run(["xdotool", "getmouselocation"], capture_output=True, text=True).stdout.split()[:2]
 
 
+def press_stop():
+    """The square beside the words, under the cloud in the middle of the top. Gives what the next step is told."""
+    if x11:
+        for right in range(20, 70, 4):
+            subprocess.run(["xdotool", "mousemove", str(640 + right), "63", "click", "1"], check=True)
+            time.sleep(0.12)
+        return act("move_mouse", x=320, y=300)
+    # Wayland has no xdotool: a second Skydive is the hand of the person. Its own cloud lets the mouse through.
+    hand = start()
+    said = "never pressed"
+    try:
+        call(hand, "observe_screen")
+        for right in (56, 48, 64, 40, 32):
+            pressed = call(hand, "desktop_act", action="click", args={"x": (640 + right) / 1.28, "y": 63 / 0.8})
+            time.sleep(0.3)
+            said = act("move_mouse", x=320, y=300)
+            if said.startswith("The person stopped"):
+                break
+            said = f"{said} | the hand: {json.dumps(pressed)[:200]}"
+            # Until the words are those of thinking again, which decide where the square is.
+            time.sleep(1.4)
+    finally:
+        hand.stdin.close()
+        hand.wait(5)
+    return said
+
+
 def check(name, good):
     print(("ok    " if good is True else "FAIL  ") + name + ("" if good is True else f": {good} | {lines()[-6:]}"), flush=True)
     if good is not True:
@@ -110,21 +137,16 @@ try:
     check("brings a window to the front", act("window", work="front", title="skydive fix") == "In front: Skydive Fixture")
     check("says when there is no such window", "yok" in act("window", work="front", title="nothing like this"))
     if x11:
-        # Its own way to say it: the button beside the words.
         about = subprocess.run(["xdotool", "search", "--onlyvisible", "--pid", str(clouds(server)[0])], capture_output=True, text=True).stdout.split()
         check("the cloud has a window on the screen", bool(about) or "none")
-        act("move_mouse", x=300, y=300)
-        time.sleep(1.4)
-        # The square beside the words, under the cloud in the middle of the top.
-        for right in range(20, 70, 4):
-            subprocess.run(["xdotool", "mousemove", str(640 + right), "63", "click", "1"], check=True)
-            time.sleep(0.12)
-        said = act("move_mouse", x=320, y=300)
-        shot("2b-stopped")
-        check("the person can stop it", said.startswith("The person stopped") or said)
-        check("and it stays stopped when tried again", act("move_mouse", x=320, y=300).startswith("The person stopped"))
-        time.sleep(10.5)
-        check("until there is something new", act("move_mouse", x=320, y=300) == "Moved.")
+    act("move_mouse", x=300, y=300)
+    time.sleep(1.4)
+    said = press_stop()
+    shot("2b-stopped")
+    check("the person can stop it", said.startswith("The person stopped") or said)
+    check("and it stays stopped when tried again", act("move_mouse", x=320, y=300).startswith("The person stopped"))
+    time.sleep(10.5)
+    check("until there is something new", act("move_mouse", x=320, y=300) == "Moved.")
     cloud = clouds(server)
     call(server, "stop_task")
     time.sleep(1.2)
