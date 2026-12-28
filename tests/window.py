@@ -33,6 +33,13 @@ button.connect("clicked", lambda _: say("clicked"))
 column.pack_start(area, True, True, 0)
 column.pack_start(entry, False, False, 0)
 column.pack_start(button, False, False, 0)
+if "secret" in sys.argv:
+    # One that is shown to the person, as after "show the password", and one that is not.
+    for name, shown in (("Password", True), ("Kod", False)):
+        field = Gtk.Entry(text="hunter2", visibility=shown)
+        field.get_accessible().set_name(name)
+        column.pack_start(field, False, False, 0)
+        entry = field if shown else entry
 window.add(column)
 window.connect("window-state-event", lambda _, e: say("state", int(e.new_window_state)))
 window.connect("destroy", lambda _: (say("closed"), Gtk.main_quit()))
