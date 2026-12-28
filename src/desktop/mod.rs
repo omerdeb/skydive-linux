@@ -37,6 +37,8 @@ pub fn is_desktop(name: &str) -> bool {
     std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_ascii_uppercase().contains(name)
 }
 
+const UNSEEN: &str = "[Bu pencerede şifre alanı var. Bu masaüstü alanın yerini bildirmediği için görüntü karartıldı. Şifreyi kullanıcı girmeli; alan kapanınca yeniden bak.]\n";
+
 /// Whether there is something now that only the person may answer: the lock of the screen, or a password asked for by the desktop
 /// itself, which on GNOME and Cinnamon is no window of its own.
 pub(crate) async fn may_act(bus: &zbus::Connection) -> Result<(), String> {
@@ -342,8 +344,9 @@ impl DesktopController {
         if let Ok(mut seen) = self.screen.write() {
             *seen = Some(screen);
         }
+        let (frame, note) = if tree.as_ref().is_some_and(access::UiTreeSnapshot::hides_nowhere) { (frame.blank()?, UNSEEN) } else { (frame, "") };
         let app = tree.as_ref().map(|t| t.app.clone()).unwrap_or_default();
-        let words = screens + &tree.map(|t| t.format_compact(Some(screen))).unwrap_or_default();
+        let words = note.to_owned() + &screens + &tree.map(|t| t.format_compact(Some(screen))).unwrap_or_default();
         Ok((frame, words, app))
     }
 
