@@ -75,10 +75,10 @@ Filmi sesli izleyin: [Türkçe](demo-tr.mp4) · [English](demo.mp4) (40 saniye)
 
 | Sistem | Komut |
 | --- | --- |
-| Debian 13, Ubuntu 24.04, Mint 22 ve üstü | `sudo apt install ./skydive-linux_0.5.1_amd64.deb` |
-| Fedora | `sudo dnf install ./skydive-linux-0.5.1-1.x86_64.rpm` |
+| Debian 13, Ubuntu 24.04, Mint 22 ve üstü | `sudo apt install ./skydive-linux_0.6.0_amd64.deb` |
+| Fedora | `sudo dnf install ./skydive-linux-0.6.0-1.x86_64.rpm` |
 | Arch, Manjaro, EndeavourOS | [`PKGBUILD`](../packaging/arch/PKGBUILD) dosyasını boş bir klasöre koyup orada `makepkg -si` |
-| Ötekiler ya da root'suz kurulum | `tar xf skydive-linux-0.5.1-x86_64.tar.gz && ./skydive-linux-x86_64/install.sh` |
+| Ötekiler ya da root'suz kurulum | `tar xf skydive-linux-0.6.0-x86_64.tar.gz && ./skydive-linux-x86_64/install.sh` |
 
 64 bit Intel ya da AMD işlemci ve glibc 2.39 veya üstü gerekir. Eksik kitaplık varsa `install.sh` adını söyler.
 
