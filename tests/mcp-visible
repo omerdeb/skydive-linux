@@ -70,6 +70,12 @@ def mouse():
     return subprocess.run(["xdotool", "getmouselocation"], capture_output=True, text=True).stdout.split()[:2]
 
 
+def moved(x):
+    """True, or what was said instead."""
+    said = act("move_mouse", x=x, y=300)
+    return said == "Moved." or said
+
+
 def press_stop():
     """The square beside the words, under the cloud in the middle of the top. Gives what the next step is told."""
     if x11:
@@ -145,17 +151,18 @@ try:
     shot("2b-stopped")
     check("the person can stop it", said.startswith("The person stopped") or said)
     check("and it stays stopped when tried again", act("move_mouse", x=320, y=300).startswith("The person stopped"))
-    time.sleep(10.5)
-    check("until there is something new", act("move_mouse", x=320, y=300) == "Moved.")
+    # Ten seconds after the last press, which a slow computer may hear of late: on X11 there were many.
+    time.sleep(13)
+    check("until there is something new", moved(320))
     cloud = clouds(server)
     call(server, "stop_task")
     time.sleep(1.2)
     shot("3-left")
-    check("it can come back", act("move_mouse", x=300, y=300) == "Moved.")
+    check("it can come back", moved(300))
     check("it is still the same one", clouds(server) == cloud or clouds(server))
     # It is gone, for whatever reason: the work goes on.
     os.kill(cloud[0], 9)
-    check("works on when the cloud is gone", wait(lambda: not clouds(server)) and act("move_mouse", x=310, y=300) == "Moved.")
+    check("works on when the cloud is gone", wait(lambda: not clouds(server)) and moved(310))
     left = clouds(server)
     server.stdin.close()
     check("leaves with the server", wait(lambda: server.poll() is not None and not any(os.path.exists(f"/proc/{p}") for p in left)))

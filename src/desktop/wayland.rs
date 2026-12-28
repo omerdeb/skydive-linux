@@ -900,6 +900,14 @@ pub fn encode_jpeg_frame(
     encode_rgb(img, logical)
 }
 
+impl CapturedFrame {
+    /// As large, with nothing to be seen on it.
+    pub fn blank(self) -> Result<Self, String> {
+        let dark = image::RgbImage::from_pixel(self.orig_w.max(1), self.orig_h.max(1), image::Rgb([24, 24, 28]));
+        encode_rgb(DynamicImage::ImageRgb8(dark), (self.logical_x, self.logical_y, self.logical_w, self.logical_h))
+    }
+}
+
 pub fn encode_rgb(img: DynamicImage, logical: (i32, i32, u32, u32)) -> Result<CapturedFrame, String> {
     let (orig_w, orig_h) = img.dimensions();
     let resized = if orig_w > MAX_SEND_WIDTH {

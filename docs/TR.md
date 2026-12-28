@@ -45,7 +45,7 @@ Filmi sesli izleyin: [Türkçe](demo-tr.mp4) · [English](demo.mp4) (40 saniye)
 | **Görünüm ve bulanıklık** | GTK layer-shell + gerçek KWin bulanıklığı (`org_kde_kwin_blur_manager`) + bulut ve imleç | Electron kaplamaları ya da terminal pencereleri |
 | **Hız ve yerel komutlar** | Her masaüstünde yerli giriş (KWin, wlroots, X11, portal); uygulama, site, medya, ses, pencere ve hesap işleri modelsiz anında | Her komutu yavaş model döngüsünden geçirir |
 | **Sağlayıcılar** | Kendi API anahtarınız (OpenRouter, OpenAI, Anthropic, Google, Ollama, özel) ya da mevcut aboneliğiniz (ChatGPT, Claude Code, Copilot, Kimi, Grok, Mistral, Qwen, OpenCode) | Tek satıcıya ya da yalnız API faturalamasına kilitli |
-| **Gizlilik ve lisans** | Şifre alanları karartılır; siz seçmedikçe sesiniz bilgisayardan çıkmaz; konuşma yalnız bellekte tutulur; Apache-2.0 | Kapalı kaynak ya da yoğun telemetri |
+| **Gizlilik ve lisans** | Öndeki penceredeki şifre alanları karartılır; siz seçmedikçe sesiniz bilgisayardan çıkmaz; konuşma yalnız bellekte tutulur; Apache-2.0 | Kapalı kaynak ya da yoğun telemetri |
 
 ## Neler yapar
 
@@ -61,7 +61,7 @@ Filmi sesli izleyin: [Türkçe](demo-tr.mp4) · [English](demo.mp4) (40 saniye)
 
   ![Dinliyor: sesinizi izleyen dalgalar. Düşünüyor: bulutun üstünden ışık geçer. Çalışıyor: imleç dışarıda. Duraklatıldı: sarı. Olmadı: bir kez sallanır ve nedenini söyler. Bitti: yeşil tik](states-tr.png)
 - **Birden çok monitör.** Ana monitörde açılır; bulutu başka monitöre çekerseniz orada kalır. “Sağdaki monitörde hallet” deyin, oraya geçer, gerekirse pencereyi de götürür. (GNOME'da paylaştığınız ekranda çalışır.)
-- **MCP.** `skydive-linux --mcp` aynı yetenekleri diğer yapay zekâ araçlarına açar. Bulut ve ok her adımı gösterir, oradan durdurabilirsiniz.
+- **MCP.** `skydive-linux --mcp` aynı yetenekleri diğer yapay zekâ araçlarına açar. Bulut ve ok her adımı gösterir, oradan durdurabilirsiniz. Göndermeden ya da silmeden önceki soru burada sorulmaz, o iş aracı kullanan programındır.
 
 | Önce sorma | Nereye basacağını gösterme |
 | --- | --- |

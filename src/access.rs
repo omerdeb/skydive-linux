@@ -85,6 +85,11 @@ pub async fn wake() {
 }
 
 impl UiTreeSnapshot {
+    /// There is a field for a password, and nobody knows where: then no picture may leave the computer.
+    pub fn hides_nowhere(&self) -> bool {
+        self.elements.iter().any(|e| e.secret && e.w == 0)
+    }
+
     /// Where nobody knows where the windows are, what a program says of its places means nothing.
     pub fn without_places(mut self) -> Self {
         for e in &mut self.elements {
@@ -273,6 +278,17 @@ unsafe fn name_at_once(app: *mut AtspiAccessible) -> Option<String> {
     let name = read_c_string(atspi_accessible_get_name(app, null_mut()));
     atspi_set_timeout(250, 500);
     Some(name).filter(|n| !n.is_empty())
+}
+
+/// Whether a field of this name is for what nobody else may read.
+fn names_a_secret(name: &str) -> bool {
+    // The small letter of "İ" is two signs.
+    let name = name.to_lowercase().replace("i\u{307}", "i");
+    let has = |words: &[&str]| words.iter().any(|w| name.contains(w));
+    let is_search = has(&["search", "filter", "find", "filtre"]) || name.split(|c: char| !c.is_alphanumeric()).any(|w| w == "ara");
+    !is_search
+        && (has(&["password", "passwd", "passphrase", "passcode", "passwort", "contraseña", "mot de passe", "şifre", "parola", "security code", "güvenlik kodu", "api key", "secret key", "private key", "recovery key", "kurtarma anahtarı"])
+            || name.split(|c: char| !c.is_alphanumeric()).any(|w| matches!(w, "pin" | "cvv" | "cvc")))
 }
 
 /// The panels and the desktop itself, which say at all times that they are in front.
@@ -468,7 +484,9 @@ unsafe fn inspect_tree(wanted: Option<(i32, String)>, origin: Option<(i32, i32)>
         }
         let role = atspi_accessible_get_role(node, null_mut());
         let name = read_c_string(atspi_accessible_get_name(node, null_mut()));
-        let secret = role == AtspiRole_ATSPI_ROLE_PASSWORD_TEXT;
+        // "Show the password" makes an ordinary field of it: then only its name tells.
+        let is_line = matches!(role, AtspiRole_ATSPI_ROLE_ENTRY | AtspiRole_ATSPI_ROLE_TEXT) && atspi_state_set_contains(states, AtspiStateType_ATSPI_STATE_MULTI_LINE) == 0;
+        let secret = role == AtspiRole_ATSPI_ROLE_PASSWORD_TEXT || (is_line && names_a_secret(&name));
         let interesting = secret || matches!(
             role,
             AtspiRole_ATSPI_ROLE_PUSH_BUTTON
@@ -664,4 +682,28 @@ unsafe fn resolve(input: &Value) -> Option<Value> {
         }
     }
     Some(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_password_that_is_shown_is_known_by_its_name() {
+        for name in ["Password", "Confirm password", "Şifre", "ŞİFRENİZ", "Parola (yeniden)", "PIN", "Card CVV", "OpenAI API key"] {
+            assert!(names_a_secret(name), "{name}");
+        }
+        for name in ["", "E-mail", "Shipping address", "Opinion", "Search passwords", "Şifrelerde ara", "Mesaj"] {
+            assert!(!names_a_secret(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_password_nobody_can_place_takes_the_whole_picture() {
+        let field = |secret| UiElement { role: "text".into(), name: "Kod".into(), x: 10, y: 10, w: 80, h: 30, secret, focused: false };
+        let tree = |secret| UiTreeSnapshot { app: "a".into(), window: "b".into(), elements: vec![field(secret)], others: Vec::new() };
+        assert!(!tree(true).hides_nowhere());
+        assert!(tree(true).without_places().hides_nowhere());
+        assert!(!tree(false).without_places().hides_nowhere());
+    }
 }

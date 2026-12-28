@@ -22,6 +22,12 @@ Watch the film with sound: [English](docs/demo.mp4) · [Türkçe](docs/demo-tr.m
 
 ![Skydive on KDE Plasma, filling in the highest price on a page of used cars with its own arrow](docs/bar.png)
 
+## It asks before what you cannot take back
+
+![Skydive asks before it sends a message to the seller of a car](docs/confirmation.png)
+
+Before it sends, pays or deletes, it stops. The card says what it is about to do and which button it will press, and the button is ringed in red. **Confirm** with a click, or say "Skydive, confirm" where that is allowed; **Cancel**, or no answer in a minute, is a no. You choose in Settings what it asks about.
+
 ## Things to ask for
 
 - "Find me a clean car under ten thousand and write to the seller."
@@ -45,7 +51,7 @@ On other desktops:
 | **Window blur & UI** | Native GTK layer-shell + real KWin blur (`org_kde_kwin_blur_manager`) + floating cloud and arrow | Electron overlays or terminal windows |
 | **Speed & local commands** | Native input on every desktop (KWin, wlroots, X11, portal); apps, sites, search, media, volume, windows and sums run instantly without an LLM | Sends every action through a slow model loop |
 | **AI providers** | BYO API key (OpenRouter, OpenAI, Anthropic, Google, Ollama, custom) or existing subscription plans (ChatGPT, Claude Code, Copilot, Kimi, Grok, Mistral, Qwen, OpenCode) | Locked to one vendor or API billing only |
-| **Privacy & license** | Password fields blacked out; voice stays on your computer unless you choose to send it; conversation kept in memory only; Apache-2.0 | Closed-source or telemetry-heavy |
+| **Privacy & license** | Password fields in the window in front blacked out; voice stays on your computer unless you choose to send it; conversation kept in memory only; Apache-2.0 | Closed-source or telemetry-heavy |
 
 ## What it does
 
@@ -61,11 +67,9 @@ On other desktops:
 - **Three ways of working, pace and rules.** Do it, show me where to press (with a red hand-drawn mark), or preview only. Choose pace (deliberate, balanced, fast), typing or paste-only, step limit, and persistent instructions in Settings.
 - **Real blurred glass.** On KDE Plasma, KWin blurs the background behind the status pill, bar and confirmation card.
 - **More than one monitor.** It opens on your main one; pull the cloud to another and it stays there. Say "do it on the right monitor" and it works there, and takes the window along. (On GNOME it works on the one you shared.)
-- **MCP.** `skydive-linux --mcp` gives the same eyes and hands to other AI tools. The cloud and the arrow show each step, and you can stop it there.
+- **MCP.** `skydive-linux --mcp` gives the same eyes and hands to other AI tools. The cloud and the arrow show each step, and you can stop it there. The question before sending or deleting is not asked here: that is up to the tool that uses it.
 
-| Asking first | Showing where to press |
-| --- | --- |
-| ![Skydive asks before it sends a message to the seller of a car](docs/confirmation.png) | ![A hand-drawn red ring around the button to press](docs/guide.png) |
+![Showing where to press: a hand-drawn red ring around the button](docs/guide.png)
 
 ![The first page of Settings, with Continue with ChatGPT](docs/settings.png)
 
@@ -136,7 +140,7 @@ On Plasma, Skydive needs no permission window: KWin grants the input and screens
 
 ## Privacy
 
-What you ask and a picture of the screen go to your provider, only when you ask for something the computer cannot do by itself. Password fields that a program marks as such are blacked out, and Skydive does not type in them. The conversation is kept in memory only. See [SECURITY.md](SECURITY.md).
+What you ask and a picture of the screen go to your provider, only when you ask for something the computer cannot do by itself. Password fields in the window in front are blacked out, as far as they can be recognised, and Skydive does not type in them. The conversation is kept in memory only. See [SECURITY.md](SECURITY.md).
 
 ## Where it works
 
