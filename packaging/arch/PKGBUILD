@@ -2,7 +2,7 @@
 #   makepkg -si
 # From a file of tools/build-tar in this folder: SKYDIVE_LOCAL=1 makepkg -si
 pkgname=skydive-linux-bin
-pkgver=0.5.1
+pkgver=0.6.0
 pkgrel=1
 pkgdesc='Tell your desktop what to do, by voice or by typing'
 arch=(x86_64)
@@ -17,7 +17,7 @@ conflicts=(skydive-linux)
 options=(!strip !debug)
 _file=skydive-linux-$pkgver-x86_64.tar.gz
 source=("$url/releases/download/v$pkgver/$_file")
-sha256sums=(5264d456283d94373f2d94708a12e214196e0d72c1e3a1cb5f4f56463acfdb03)
+sha256sums=(10c64954a95f5394c7c64fa54b1dd8f618196ee48beca2174ca1ab3473c117e6)
 if [[ -n ${SKYDIVE_LOCAL:-} ]]; then source=("$_file") sha256sums=(SKIP); fi
 PKGEXT=.pkg.tar.zst
 COMPRESSZST=(zstd -c -T0 -1 -)
