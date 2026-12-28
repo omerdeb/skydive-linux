@@ -483,6 +483,11 @@ fn changes_screen(name: &str) -> bool {
     matches!(name, "use_screen" | "click" | "drag" | "scroll" | "type_text" | "press_keys" | "open_app" | "open_url" | "batch_actions" | "run_command" | "wait")
 }
 
+fn too_long(cfg: &Config) -> String {
+    let steps = cfg.max_steps;
+    cfg.say(&format!("{steps} adımda bitiremedim. Kaldığım yerden sürdürmemi isteyebilirsiniz."), &format!("I could not finish in {steps} steps. You can ask me to go on from here."))
+}
+
 /// In the language of the interface.
 pub fn call_summary(call: &ToolCall, cfg: &Config) -> String {
     let say = |tr: &str, en: &str| cfg.say(tr, en);
@@ -697,7 +702,7 @@ impl AgentRuntime {
             }
             self.tell(AgentEvent::Thinking);
         }
-        self.tell(AgentEvent::Failed { message: format!("{} adımda bitiremedim. Kaldığım yerden sürdürmemi isteyebilirsiniz.", cfg.max_steps) });
+        self.tell(AgentEvent::Failed { message: too_long(&cfg) });
         Ok(())
     }
 
@@ -708,7 +713,7 @@ impl AgentRuntime {
         self.history.push(Message::user_text(prompt.clone()));
         match self.asked_outside(&before, &prompt, cfg).await? {
             Ok(text) => {
-                let text = if text.trim().is_empty() { "Tamamlandı.".into() } else { redact::scrub(text.trim()) };
+                let text = if text.trim().is_empty() { cfg.say("Tamamlandı.", "Done.") } else { redact::scrub(text.trim()) };
                 self.history.push(Message::assistant(text.clone(), Vec::new()));
                 self.shorten_history();
                 self.tell(AgentEvent::Reply { text: text.clone() });
@@ -765,7 +770,7 @@ impl AgentRuntime {
             };
             steps += 1;
             if steps > cfg.max_steps {
-                return Ok(Err(format!("{} adımda bitiremedim. Kaldığım yerden sürdürmemi isteyebilirsiniz.", cfg.max_steps)));
+                return Ok(Err(too_long(cfg)));
             }
             let call = ToolCall { id: "outside".into(), name: wish.name, arguments: wish.arguments };
             if call.name == "finish" || !skydive_tools().iter().any(|t| t.name == call.name) {
@@ -791,7 +796,7 @@ impl AgentRuntime {
         for (i, call) in calls.into_iter().enumerate() {
             if call.name == "finish" {
                 let text = call.arguments["answer"].as_str().unwrap_or(said).trim().to_owned();
-                let text = if text.is_empty() { "Tamamlandı.".to_owned() } else { text };
+                let text = if text.is_empty() { cfg.say("Tamamlandı.", "Done.") } else { text };
                 self.history.push(Message::tool_result(call.id, "Tamamlandı.".into(), None));
                 self.close_history(0);
                 self.tell(AgentEvent::Reply { text: text.clone() });
@@ -799,7 +804,7 @@ impl AgentRuntime {
                 return Ok(true);
             }
             if call.name == "ask_user" {
-                let question = call.arguments["question"].as_str().unwrap_or("Nasıl devam edeyim?").to_owned();
+                let question = call.arguments["question"].as_str().map_or_else(|| cfg.say("Nasıl devam edeyim?", "How should I go on?"), str::to_owned);
                 self.tell(AgentEvent::NeedAnswer { question });
                 let answer = loop {
                     match self.words.recv().await.ok_or(Stopped)? {
