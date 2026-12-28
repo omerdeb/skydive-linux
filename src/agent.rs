@@ -76,10 +76,21 @@ impl Runs {
         self.current.load(Ordering::SeqCst) == run
     }
 
-    async fn stopped(&self, run: u64) {
+    pub async fn stopped(&self, run: u64) {
         while self.is_current(run) {
             tokio::time::sleep(Duration::from_millis(30)).await;
         }
+    }
+
+    /// The next run, once the person has let go. What they did before it does not count against it. `None` when they do not.
+    pub async fn next_after_person(&self, patience: Duration) -> Option<u64> {
+        tokio::time::timeout(patience, self.wait_for_person()).await.ok()?;
+        Some(self.next())
+    }
+
+    /// Whether they did since this was last asked.
+    pub fn was_touched(&self) -> bool {
+        self.touched.swap(false, Ordering::SeqCst)
     }
 
     /// The person goes first, for as long as they are at it.
@@ -89,7 +100,7 @@ impl Runs {
     }
 
     /// Until the person has let go.
-    async fn wait_for_person(&self) {
+    pub async fn wait_for_person(&self) {
         while self.busy.lock().unwrap().is_some_and(|until| until > Instant::now()) {
             tokio::time::sleep(Duration::from_millis(40)).await;
         }
@@ -473,7 +484,7 @@ fn changes_screen(name: &str) -> bool {
 }
 
 /// In the language of the interface.
-fn call_summary(call: &ToolCall, cfg: &Config) -> String {
+pub fn call_summary(call: &ToolCall, cfg: &Config) -> String {
     let say = |tr: &str, en: &str| cfg.say(tr, en);
     if let Some(d) = call.arguments["description"].as_str() {
         if !d.trim().is_empty() {
@@ -936,7 +947,7 @@ impl AgentRuntime {
     async fn execute(&mut self, call: &ToolCall) -> Result<(String, Option<String>), String> {
         let acts = changes_screen(&call.name);
         self.runs.wait_for_person().await;
-        if self.runs.touched.swap(false, Ordering::SeqCst) && acts {
+        if self.runs.was_touched() && acts {
             return Err("Kullanıcı bu sırada fareyi veya klavyeyi kullandı, ekran değişmiş olabilir. Yeni görüntüye bak ve oradan sürdür.".into());
         }
         let a = &call.arguments;

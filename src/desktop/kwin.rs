@@ -11,7 +11,7 @@ use std::{
     os::fd::AsFd,
     path::PathBuf,
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicI32, AtomicU64, Ordering},
         Arc, Mutex, RwLock,
     },
     time::Duration,
@@ -71,8 +71,14 @@ pub struct Desktop {
 
 impl Desktop {
     pub fn front(&self) -> Option<&Window> {
-        let own = std::process::id() as i32;
-        self.windows.iter().find(|w| w.focused && w.pid != own).or_else(|| self.windows.iter().find(|w| w.is_program() && w.pid != own))
+        self.windows.iter().find(|w| w.focused && !w.is_own()).or_else(|| self.windows.iter().find(|w| w.is_program() && !w.is_own()))
+    }
+
+    /// The window with these words in its title, the one in front first. A minimized one counts too.
+    pub fn titled(&self, words: &str) -> Result<&Window, String> {
+        let words = words.trim().to_lowercase();
+        let is = |w: &&Window| matches!(w.kind, 0 | 3 | 4) && !w.is_own() && w.title.to_lowercase().contains(&words);
+        self.windows.iter().find(is).filter(|_| !words.is_empty()).ok_or_else(|| format!("Bu başlıkta pencere yok: {words}"))
     }
 
     /// The one the person made the main one.
@@ -93,9 +99,8 @@ impl Desktop {
 
     /// The window in front when it is on this screen, or else the first one there.
     pub fn front_on(&self, screen: &Screen) -> Option<&Window> {
-        let own = std::process::id() as i32;
         let is_there = |w: &&Window| self.screen_of(w).is_some_and(|s| s.name == screen.name);
-        self.front().filter(is_there).or_else(|| self.windows.iter().filter(|w| w.is_program() && w.pid != own).find(is_there))
+        self.front().filter(is_there).or_else(|| self.windows.iter().filter(|w| w.is_program() && !w.is_own()).find(is_there))
     }
 
     /// The screen to look at, with its window: the one that was chosen, or else where the person is working.
@@ -137,7 +142,18 @@ impl Desktop {
     }
 }
 
+/// The program that draws for this one (`cloud.rs`).
+static CLOUD: AtomicI32 = AtomicI32::new(0);
+
+pub fn set_cloud(pid: i32) {
+    CLOUD.store(pid, Ordering::Relaxed);
+}
+
 impl Window {
+    pub fn is_own(&self) -> bool {
+        self.pid == std::process::id() as i32 || (self.pid != 0 && self.pid == CLOUD.load(Ordering::Relaxed))
+    }
+
     pub fn is_program(&self) -> bool {
         self.shown && matches!(self.kind, 0 | 3 | 4)
     }
@@ -427,7 +443,7 @@ impl Kwin {
     /// The keyboard goes back to the window the person was in: KWin leaves it with our bar, also when the bar wants it no more.
     pub async fn return_focus(&self) {
         let Ok(desktop) = self.desktop().await else { return };
-        if desktop.windows.iter().any(|w| w.focused && w.pid != std::process::id() as i32) {
+        if desktop.windows.iter().any(|w| w.focused && !w.is_own()) {
             return;
         }
         if let Some(front) = desktop.front() {
@@ -440,12 +456,18 @@ impl Kwin {
         self.ask(work, with).await.map(|_| ())
     }
 
+    pub async fn bring(&self, words: &str) -> Result<String, String> {
+        let desktop = self.free_desktop().await?;
+        let window = desktop.titled(words)?;
+        self.window_work("activate", json!({"id": window.id})).await.map(|_| window.title.clone())
+    }
+
     /// The screen of the person and what its front window says is on it.
     pub async fn observe(&self, chosen: Option<&str>) -> Result<(CapturedFrame, Option<UiTreeSnapshot>, String), String> {
         let desktop = self.free_desktop().await?;
         let (screen, front) = desktop.looked_at(chosen).ok_or("Ekran bulunamadı.")?;
         let (screen, front, screens) = (screen.clone(), front.cloned(), desktop.tell_screens(screen));
-        let others = desktop.windows.iter().filter(|w| !w.focused && !w.title.is_empty() && w.kind == 0).take(12).map(|w| w.title.chars().take(60).collect()).collect();
+        let others = desktop.windows.iter().filter(|w| !w.focused && !w.is_own() && !w.title.is_empty() && w.kind == 0).take(12).map(|w| w.title.chars().take(60).collect()).collect();
         // KWin knows the name of the program even when the program itself says nothing.
         let known = UiTreeSnapshot {
             app: front.as_ref().map(|w| w.app.clone()).unwrap_or_default(),

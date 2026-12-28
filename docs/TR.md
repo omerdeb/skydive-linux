@@ -61,7 +61,7 @@ Filmi sesli izleyin: [Türkçe](demo-tr.mp4) · [English](demo.mp4) (40 saniye)
 
   ![Dinliyor: sesinizi izleyen dalgalar. Düşünüyor: bulutun üstünden ışık geçer. Çalışıyor: imleç dışarıda. Duraklatıldı: sarı. Olmadı: bir kez sallanır ve nedenini söyler. Bitti: yeşil tik](states-tr.png)
 - **Birden çok monitör.** Ana monitörde açılır; bulutu başka monitöre çekerseniz orada kalır. “Sağdaki monitörde hallet” deyin, oraya geçer, gerekirse pencereyi de götürür. (GNOME'da paylaştığınız ekranda çalışır.)
-- **MCP.** `skydive-linux --mcp` aynı yetenekleri diğer yapay zekâ araçlarına açar.
+- **MCP.** `skydive-linux --mcp` aynı yetenekleri diğer yapay zekâ araçlarına açar. Bulut ve ok her adımı gösterir, oradan durdurabilirsiniz.
 
 | Önce sorma | Nereye basacağını gösterme |
 | --- | --- |

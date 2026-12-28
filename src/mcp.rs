@@ -1,13 +1,132 @@
 //! Minimal stdio JSON-RPC 2.0 MCP server (`skydive-linux --mcp`).
 
-use crate::{config::Config, desktop::DesktopController};
+use crate::{
+    agent::{call_summary, Runs},
+    cloud::Cloud,
+    config::Config,
+    desktop::{wayland::CapturedFrame, DesktopController},
+    llm::ToolCall,
+};
 use serde_json::{json, Value};
 use std::{
+    future::Future,
     io::{self, BufRead, Write},
     sync::Arc,
+    time::Duration,
 };
 
-pub fn handle_jsonrpc_line(line: &str, desktop: &DesktopController, rt: &tokio::runtime::Runtime) -> Option<Value> {
+/// The program that asks waits no longer than this for a person who goes on typing.
+const PATIENCE: Duration = Duration::from_secs(20);
+const STOPPED: &str = "The person stopped this from the screen. Do not try again: tell them, and wait until they ask for more.";
+const BUSY: &str = "The person is using the mouse or the keyboard, so nothing was done. Look at the screen again before going on.";
+
+pub struct Host {
+    desktop: DesktopController,
+    runs: Runs,
+    cloud: Cloud,
+}
+
+impl Host {
+    pub fn new(desktop: DesktopController) -> Self {
+        let runs = Runs::default();
+        let cloud = Cloud::new(runs.clone());
+        desktop.set_curtain(cloud.curtain());
+        Self { desktop, runs, cloud }
+    }
+
+    /// Whatever is done on the screen, the person sees it, goes first, and can stop it.
+    async fn work<T>(&self, work: impl Future<Output = Result<T, String>>) -> Result<T, String> {
+        if self.cloud.is_stopped() {
+            return Err(STOPPED.into());
+        }
+        let run = self.runs.next_after_person(PATIENCE).await.ok_or(BUSY)?;
+        let done = tokio::select! {
+            done = work => done,
+            _ = self.runs.stopped(run) => Err(STOPPED.into()),
+        };
+        self.cloud.rest();
+        done
+    }
+
+    async fn show(&self, title: String) {
+        let main = if self.cloud.is_shown() { None } else { self.desktop.main_screen().await };
+        self.cloud.step(title, main).await;
+    }
+
+    async fn look(&self) -> Result<(CapturedFrame, String, String), String> {
+        let title = summary("observe_screen", &json!({}), &Config::load());
+        // The first look does not wait for the cloud to open.
+        let was_shown = self.cloud.is_shown();
+        if was_shown {
+            self.show(title.clone()).await;
+        }
+        let seen = self.desktop.observe(true).await;
+        if !was_shown && seen.is_ok() {
+            self.show(title).await;
+        }
+        seen
+    }
+
+    async fn act(&self, action: String, a: Value) -> Result<String, String> {
+        let cfg = Config::load();
+        let desktop = &self.desktop;
+        let number = |name: &str| a[name].as_f64().unwrap_or(500.0);
+        let words = |name: &str| a[name].as_str().unwrap_or("");
+        self.show(summary(&action, &a, &cfg)).await;
+        let at = match action.as_str() {
+            "click" | "move_mouse" | "scroll" => Some((number("x"), number("y"))),
+            "drag" => Some((number("x2"), number("y2"))),
+            _ => None,
+        };
+        if let Some(place) = at.filter(|_| cfg.show_marks).and_then(|(x, y)| desktop.place(x, y)) {
+            self.cloud.mark(place, action == "click");
+        }
+        tokio::time::sleep(cfg.pace.pause()).await;
+        if self.runs.was_touched() {
+            return Err(BUSY.into());
+        }
+        match action.as_str() {
+            "click" => {
+                let button = a["button"].as_str().unwrap_or("left");
+                desktop.click(number("x"), number("y"), button, a["double"].as_bool().unwrap_or(false)).await.map(|_| "Clicked.".into())
+            }
+            "move_mouse" => desktop.move_mouse(number("x"), number("y")).await.map(|_| "Moved.".into()),
+            "type_text" => desktop.type_text(words("text"), words("app"), false).await.map(|_| "Typed.".into()),
+            "press_keys" => {
+                let keys: Vec<String> = a["keys"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+                desktop.press_keys(&keys).await.map(|_| "Pressed.".into())
+            }
+            "drag" => desktop.drag(number("x1"), number("y1"), number("x2"), number("y2")).await.map(|_| "Dragged.".into()),
+            "scroll" => {
+                let clicks = |name: &str| a[name].as_i64().unwrap_or(0).clamp(-30, 30) as i32;
+                desktop.scroll(number("x"), number("y"), clicks("dx"), clicks("dy")).await.map(|_| "Scrolled.".into())
+            }
+            "window" if words("work") == "front" => desktop.bring(words("title")).await.map(|title| format!("In front: {title}")),
+            "window" => {
+                const WORKS: [&str; 6] = ["close", "minimize", "maximize", "halfLeft", "halfRight", "showDesktop"];
+                match WORKS.into_iter().find(|w| *w == words("work")) {
+                    Some(work) => desktop.window_work(work).await.map(|_| "Done.".into()),
+                    None => Err(format!("work: front, {}", WORKS.join(", "))),
+                }
+            }
+            "open_app" => desktop.open_app(words("name")),
+            "open_url" => desktop.open_url(words("url")),
+            other => Err(format!("Unsupported action: {other}")),
+        }
+    }
+}
+
+/// What the cloud says, in the language of the person.
+fn summary(action: &str, a: &Value, cfg: &Config) -> String {
+    match (action, a["work"].as_str()) {
+        ("window", Some("front")) => format!("{}: {}", cfg.say("Öne getiriyor", "Bringing to the front"), a["title"].as_str().unwrap_or("")),
+        ("window", _) => cfg.say("Pencereyi düzenliyor", "Arranging the window"),
+        _ => call_summary(&ToolCall { id: String::new(), name: action.to_owned(), arguments: a.clone() }, cfg),
+    }
+}
+
+pub fn handle_jsonrpc_line(line: &str, host: &Host, rt: &tokio::runtime::Runtime) -> Option<Value> {
+    let desktop = &host.desktop;
     let req: Value = serde_json::from_str(line).ok()?;
     let method = req["method"].as_str()?;
     let id = req.get("id").cloned();
@@ -35,7 +154,7 @@ pub fn handle_jsonrpc_line(line: &str, desktop: &DesktopController, rt: &tokio::
                 },
                 {
                     "name": "desktop_act",
-                    "description": "Perform a desktop action: click, move_mouse, drag, scroll, type_text, press_keys, window, open_app, open_url.",
+                    "description": "Perform a desktop action. Places are 0..1000 of the last observed screen. click {x, y, button?, double?}; move_mouse {x, y}; drag {x1, y1, x2, y2}; scroll {x, y, dx?, dy?} in wheel clicks; type_text {text}; press_keys {keys: [\"ctrl\", \"a\"]}; window {work: front, title} brings the window with these words in its title to the front, other work: close, minimize, maximize, halfLeft, halfRight, showDesktop; open_app {name}; open_url {url}. The person sees each step on the screen and may stop it.",
                     "inputSchema": {
                         "type": "object",
                         "properties": {
@@ -78,10 +197,13 @@ pub fn handle_jsonrpc_line(line: &str, desktop: &DesktopController, rt: &tokio::
                         }]
                     }))
                 }
-                "stop_task" => Ok(json!({
-                    "content": [{"type": "text", "text": "Stopped."}]
-                })),
-                "observe_screen" => match rt.block_on(desktop.observe(true)) {
+                "stop_task" => {
+                    rt.block_on(async { host.cloud.leave() });
+                    Ok(json!({
+                        "content": [{"type": "text", "text": "Stopped."}]
+                    }))
+                }
+                "observe_screen" => match rt.block_on(host.work(host.look())) {
                     Ok((frame, ui, _)) => {
                         Ok(json!({
                             "content": [
@@ -93,52 +215,9 @@ pub fn handle_jsonrpc_line(line: &str, desktop: &DesktopController, rt: &tokio::
                     Err(e) => Err((-32000, e)),
                 },
                 "desktop_act" => {
-                    let action = args["action"].as_str().unwrap_or("");
+                    let action = args["action"].as_str().unwrap_or("").to_owned();
                     let a = args.get("args").cloned().unwrap_or_else(|| json!({}));
-                    let res = match action {
-                        "click" => rt.block_on(desktop.click(
-                            a["x"].as_f64().unwrap_or(500.0),
-                            a["y"].as_f64().unwrap_or(500.0),
-                            a["button"].as_str().unwrap_or("left"),
-                            a["double"].as_bool().unwrap_or(false),
-                        )).map(|_| "Clicked.".into()),
-                        "move_mouse" => rt.block_on(desktop.move_mouse(
-                            a["x"].as_f64().unwrap_or(500.0),
-                            a["y"].as_f64().unwrap_or(500.0),
-                        )).map(|_| "Moved.".into()),
-                        "type_text" => rt.block_on(desktop.type_text(
-                            a["text"].as_str().unwrap_or(""),
-                            a["app"].as_str().unwrap_or(""),
-                            false,
-                        )).map(|_| "Typed.".into()),
-                        "press_keys" => {
-                            let keys: Vec<String> = a["keys"]
-                                .as_array()
-                                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
-                                .unwrap_or_default();
-                            rt.block_on(desktop.press_keys(&keys)).map(|_| "Pressed.".into())
-                        }
-                        "drag" => {
-                            let n = |name: &str| a[name].as_f64().unwrap_or(500.0);
-                            rt.block_on(desktop.drag(n("x1"), n("y1"), n("x2"), n("y2"))).map(|_| "Dragged.".into())
-                        }
-                        "scroll" => {
-                            let n = |name: &str| a[name].as_f64().unwrap_or(500.0);
-                            let clicks = |name: &str| a[name].as_i64().unwrap_or(0).clamp(-30, 30) as i32;
-                            rt.block_on(desktop.scroll(n("x"), n("y"), clicks("dx"), clicks("dy"))).map(|_| "Scrolled.".into())
-                        }
-                        "window" => {
-                            const WORKS: [&str; 6] = ["close", "minimize", "maximize", "halfLeft", "halfRight", "showDesktop"];
-                            match WORKS.into_iter().find(|w| Some(*w) == a["work"].as_str()) {
-                                Some(work) => rt.block_on(desktop.window_work(work)).map(|_| "Done.".into()),
-                                None => Err(format!("work: {}", WORKS.join(", "))),
-                            }
-                        }
-                        "open_app" => desktop.open_app(a["name"].as_str().unwrap_or("")),
-                        "open_url" => desktop.open_url(a["url"].as_str().unwrap_or("")),
-                        other => Err(format!("Unsupported action: {other}")),
-                    };
-                    match res {
+                    match rt.block_on(host.work(host.act(action, a))) {
                         Ok(txt) => Ok(json!({"content": [{"type": "text", "text": txt}]})),
                         Err(e) => Err((-32000, e)),
                     }
@@ -172,6 +251,7 @@ pub fn run_stdio() -> Result<(), String> {
         let _ = c.save();
     });
     let desktop = DesktopController::new(cfg.portal_restore_token, on_tok);
+    let host = Host::new(desktop);
     let stdin = io::stdin();
     let mut stdout = io::stdout();
     for line in stdin.lock().lines() {
@@ -179,7 +259,7 @@ pub fn run_stdio() -> Result<(), String> {
         if line.trim().is_empty() {
             continue;
         }
-        if let Some(reply) = handle_jsonrpc_line(&line, &desktop, &rt) {
+        if let Some(reply) = handle_jsonrpc_line(&line, &host, &rt) {
             writeln!(stdout, "{reply}").map_err(|e| e.to_string())?;
             stdout.flush().map_err(|e| e.to_string())?;
         }
@@ -197,11 +277,11 @@ mod tests {
             .enable_all()
             .build()
             .unwrap();
-        let desktop = DesktopController::new(None, Arc::new(|_| {}));
+        let host = Host::new(DesktopController::none());
 
         let init = handle_jsonrpc_line(
             r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
-            &desktop,
+            &host,
             &rt,
         )
         .unwrap();
@@ -209,7 +289,7 @@ mod tests {
 
         let tools = handle_jsonrpc_line(
             r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
-            &desktop,
+            &host,
             &rt,
         )
         .unwrap();
@@ -218,7 +298,7 @@ mod tests {
 
         let notif = handle_jsonrpc_line(
             r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
-            &desktop,
+            &host,
             &rt,
         );
         assert!(notif.is_none());

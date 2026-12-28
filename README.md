@@ -61,7 +61,7 @@ On other desktops:
 - **Three ways of working, pace and rules.** Do it, show me where to press (with a red hand-drawn mark), or preview only. Choose pace (deliberate, balanced, fast), typing or paste-only, step limit, and persistent instructions in Settings.
 - **Real blurred glass.** On KDE Plasma, KWin blurs the background behind the status pill, bar and confirmation card.
 - **More than one monitor.** It opens on your main one; pull the cloud to another and it stays there. Say "do it on the right monitor" and it works there, and takes the window along. (On GNOME it works on the one you shared.)
-- **MCP.** `skydive-linux --mcp` gives the same eyes and hands to other AI tools.
+- **MCP.** `skydive-linux --mcp` gives the same eyes and hands to other AI tools. The cloud and the arrow show each step, and you can stop it there.
 
 | Asking first | Showing where to press |
 | --- | --- |

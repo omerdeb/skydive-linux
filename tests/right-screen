@@ -99,6 +99,18 @@ try:
         if name != screens[-1]:
             skydive.kill()
             skydive.wait()
+    skydive.kill()
+    skydive.wait()
+    # Another program works where the person is, on the last screen: the cloud is on the main one all the same.
+    with subprocess.Popen([program, "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env={**os.environ, "XDG_CONFIG_HOME": tempfile.mkdtemp()}) as works:
+        works.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "observe_screen", "arguments": {}}}) + "\n")
+        works.stdin.flush()
+        seen = works.stdout.readline()
+        time.sleep(1)
+        now = on()
+        check("another program works on the last screen, the cloud is on the main one", now == [main] and "3: 1280x800, G" in seen, (now, seen[-300:]))
+    skydive = subprocess.Popen([program], stderr=subprocess.DEVNULL)
+    time.sleep(4)
     kwin(f"const w = find('Skydive Fixture')[0]; workspace.sendClientToScreen(w, workspace.screens.filter(s => s.name === '{screens[0]}')[0]); tell(0)")
     if os.environ.get("PULL"):
         # The cloud, in the middle at the top of the main screen, to the one in the middle.
