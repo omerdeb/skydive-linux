@@ -4,6 +4,7 @@ use crate::{
     agent::{self, AgentCommand, AgentEvent, AgentRuntime, Runs, Told, Word},
     config::{AgentMode, Ask, ByVoice, Config, Pace, Provider, SafetyMode, VoiceInputMode, PRESET_MODELS},
     chatgpt,
+    cloud::{self, How, Order},
     desktop::{
         kwin::Cover,
         shortcuts::{ShortcutEvent, Shortcuts},
@@ -45,6 +46,15 @@ const GIVES_WAY: Duration = Duration::from_millis(1500);
 /// Longer than this, the shortcut is held to speak, and letting go of it sends.
 const HOLD: Duration = Duration::from_millis(350);
 const TO_APPROVE: u32 = 60;
+
+/// Why there is a window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Kind {
+    Own,
+    Demo,
+    /// It only shows what is done through `--mcp` (`cloud.rs`), and thinks nothing itself.
+    Cloud,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum State {
@@ -144,6 +154,9 @@ struct Model {
 }
 
 struct App {
+    kind: Kind,
+    /// A place on the main screen, when the program that works says it.
+    told_main: Cell<Option<(f64, f64)>>,
     app: gtk::Application,
     window: gtk::Window,
     view: WebView,
@@ -245,7 +258,7 @@ fn run_script(view: &WebView, function: &str, value: &Value) {
     view.evaluate_javascript(&format!("window.{function}&&window.{function}({value})"), None, None, gio::Cancellable::NONE, |_| {});
 }
 
-pub fn open(gtk_app: &gtk::Application, demo: bool) {
+pub fn open(gtk_app: &gtk::Application, kind: Kind) {
     let cfg = Config::load();
     let icon_stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_static(include_bytes!("../assets/icon.png")));
     if let Ok(pixbuf) = gdk_pixbuf::Pixbuf::from_stream(&icon_stream, gio::Cancellable::NONE) {
@@ -281,7 +294,7 @@ pub fn open(gtk_app: &gtk::Application, demo: bool) {
 
     let (tray_look, looks) = tokio::sync::watch::channel(look_of(&cfg));
     let icon = tray::icon();
-    if !demo {
+    if kind == Kind::Own {
         rt.spawn(tray::run(looks, icon, Arc::new(move |order| { let _ = tray_sender.send(order); })));
     }
     rt.spawn(crate::access::wake());
@@ -303,9 +316,13 @@ pub fn open(gtk_app: &gtk::Application, demo: bool) {
 
     let speech = Arc::new(RwLock::new(speech_of(&cfg)));
     // Of a run that ended badly.
-    std::thread::spawn(sound::give_back);
+    if kind != Kind::Cloud {
+        std::thread::spawn(sound::give_back);
+    }
     let voice_out = voice::Out(Arc::new(move |event| { let _ = voice_sender.send(event); }));
     let app = Rc::new(App {
+        kind,
+        told_main: Cell::default(),
         app: gtk_app.clone(),
         overlay: Overlay::new(),
         blur: shell::Blur::new(),
@@ -328,7 +345,7 @@ pub fn open(gtk_app: &gtk::Application, demo: bool) {
         runs,
         desktop,
         watch: Watch::new(move |deed| { let _ = deed_sender.send(deed); }),
-        shortcuts: (!demo).then(|| Shortcuts::spawn(key_sender, cfg.global_shortcut.clone())),
+        shortcuts: (kind == Kind::Own).then(|| Shortcuts::spawn(key_sender, cfg.global_shortcut.clone())),
         refused_shortcut: RefCell::default(),
         signing: RefCell::default(),
         tts: TtsPlayer::new(),
@@ -389,10 +406,16 @@ pub fn open(gtk_app: &gtk::Application, demo: bool) {
     gtk_app.connect_shutdown(move |_| {
         let _ = (&hold, kept.watch.stop());
         kept.tts.stop();
-        sound::give_back();
+        if kind != Kind::Cloud {
+            sound::give_back();
+        }
     });
 
-    if demo {
+    if kind == Kind::Cloud {
+        let (sender, orders) = unbounded_channel::<Option<Order>>();
+        cloud::orders(move |order| { let _ = sender.send(order); });
+        listen(&app, orders, |app, order| app.ordered(order));
+    } else if kind == Kind::Demo {
         let run = app.runs.next();
         app.begin(run);
         let screen = shell::monitor_at(None).map(|m| shell::frame_of(&m)).unwrap_or_default();
@@ -587,6 +610,10 @@ impl App {
             return;
         }
         let place = self.pulled.get().or_else(|| {
+            // The one that works knows the desktop already.
+            if self.kind == Kind::Cloud {
+                return self.told_main.get().map(shell::to_gtk).or(self.main.get());
+            }
             // Wayland does not say which one is the main one: the desktop is asked.
             let (desktop, (done, wait)) = (self.desktop.clone(), std::sync::mpsc::channel());
             self.rt.spawn(async move { let _ = done.send(desktop.main_screen().await); });
@@ -1163,6 +1190,9 @@ impl App {
     }
 
     fn interrupt(self: &Rc<Self>, by: &str) {
+        if self.kind == Kind::Cloud {
+            cloud::tell(cloud::Told::Stopped);
+        }
         self.runs.next();
         self.end_voice();
         self.tts.stop();
@@ -1307,6 +1337,49 @@ impl App {
         }
     }
 
+    /// What the program behind `--mcp` does (`cloud.rs`), shown as if it were done here.
+    fn ordered(self: &Rc<Self>, order: Option<Order>) {
+        let run = self.model.borrow().run;
+        match order {
+            None => self.quit(),
+            Some(Order::Step { title, main }) => {
+                if !self.model.borrow().running {
+                    self.told_main.set(main);
+                    self.begin(self.runs.next());
+                }
+                let run = self.model.borrow().run;
+                self.told(run, AgentEvent::Doing { title, dry: false });
+            }
+            Some(Order::Mark { x, y, click }) => {
+                let picture = if click { "click" } else { "moving" };
+                self.told(run, AgentEvent::Mark(Some(agent::Mark { pointer: Some((x, y)), picture, ..Default::default() })));
+            }
+            Some(Order::Rest) => self.told(run, AgentEvent::Thinking),
+            Some(Order::Cover { how, id }) => {
+                let cover = match how {
+                    How::Hidden => Cover::Hidden,
+                    How::Through => Cover::Through,
+                    How::Back => Cover::Back,
+                };
+                let (done, wait) = oneshot::channel();
+                self.cover(cover, done);
+                glib::MainContext::default().spawn_local(async move {
+                    if wait.await.is_ok() && cover != Cover::Back {
+                        cloud::tell(cloud::Told::Covered { id });
+                    }
+                });
+            }
+            Some(Order::Leave) if self.model.borrow().running => {
+                self.end(false);
+                self.cancel("resume");
+                self.model.borrow_mut().paused = false;
+                // The arrow goes into the cloud before that goes.
+                self.hide_pill_after(500);
+            }
+            Some(Order::Leave) => {}
+        }
+    }
+
     fn speak(&self, text: &str) {
         let m = self.model.borrow();
         if m.cfg.voice_reply {
@@ -1391,6 +1464,9 @@ impl App {
             return;
         }
         self.runs.give_way(GIVES_WAY);
+        if self.kind == Kind::Cloud {
+            cloud::tell(cloud::Told::Busy { ms: GIVES_WAY.as_millis() as u64 });
+        }
         if !std::mem::replace(&mut self.model.borrow_mut().paused, true) {
             let title = self.say("Duraklatıldı", "Paused");
             let detail = self.say("Siz bırakınca sürer. Durdurmak için iki kez Esc.", "Goes on when you let go. Esc twice to stop.");
@@ -1470,7 +1546,14 @@ impl App {
 
     fn message(self: &Rc<Self>, message: &Value) {
         match message["type"].as_str().unwrap_or("") {
-            "ready" => self.draw(),
+            "ready" => {
+                self.draw();
+                if self.kind == Kind::Cloud {
+                    cloud::tell(cloud::Told::Ready);
+                }
+            }
+            // Nobody here would do what is asked: that is for the program that works.
+            "write" | "submit" | "speak" if self.kind == Kind::Cloud => {}
             "places" => {
                 let number = |v: &Value| v.as_f64().unwrap_or(0.0).round() as i32;
                 let mut places = Vec::new();

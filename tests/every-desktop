@@ -67,9 +67,13 @@ failed = []
 
 
 def call(name, **arguments):
-    server.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}) + "\n")
-    server.stdin.flush()
-    answer = json.loads(server.stdout.readline())
+    # Whoever types on this computer meanwhile goes first, also in a private session: their keys are read from the devices.
+    for _ in range(8):
+        server.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}) + "\n")
+        server.stdin.flush()
+        answer = json.loads(server.stdout.readline())
+        if not answer.get("error", {}).get("message", "").startswith("The person is using"):
+            break
     if "error" in answer:
         raise RuntimeError(answer["error"]["message"])
     return answer["result"]["content"]

@@ -128,7 +128,7 @@ impl Plain {
     /// The keyboard goes back to the window the person was in.
     pub async fn return_focus(&self) {
         let Ok(desktop) = self.desktop().await else { return };
-        if desktop.windows.iter().any(|w| w.focused && w.pid != std::process::id() as i32) {
+        if desktop.windows.iter().any(|w| w.focused && !w.is_own()) {
             return;
         }
         if let Some(front) = desktop.front().cloned() {
@@ -144,6 +144,15 @@ impl Plain {
     pub async fn to_screen(&self, window: Window, screen: Screen) -> Done {
         self.free_desktop().await?;
         self.on(move |g| g.to_screen(&window, &screen)).await
+    }
+
+    /// The first window with these words in its title comes to the front.
+    pub async fn bring(&self, words: &str) -> Result<String, String> {
+        let desktop = self.free_desktop().await?;
+        let window = desktop.titled(words)?.clone();
+        let title = window.title.clone();
+        self.on(move |g| g.work("activate", Some(&window))).await?;
+        Ok(title)
     }
 
     /// Gives the title of the window it was done to.
@@ -162,7 +171,7 @@ impl Plain {
         let desktop = self.free_desktop().await?;
         let (screen, front) = desktop.looked_at(chosen).ok_or("Ekran bulunamadı.")?;
         let (screen, front, screens) = (screen.clone(), front.cloned(), desktop.tell_screens(screen));
-        let others = desktop.windows.iter().filter(|w| !w.focused && !w.title.is_empty() && w.kind == 0).take(12).map(|w| w.title.chars().take(60).collect()).collect();
+        let others = desktop.windows.iter().filter(|w| !w.focused && !w.is_own() && !w.title.is_empty() && w.kind == 0).take(12).map(|w| w.title.chars().take(60).collect()).collect();
         let known = UiTreeSnapshot {
             app: front.as_ref().map(|w| w.app.clone()).unwrap_or_default(),
             window: front.as_ref().map(|w| w.title.clone()).unwrap_or_default(),

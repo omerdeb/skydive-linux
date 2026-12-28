@@ -315,6 +315,15 @@ impl DesktopController {
         }
     }
 
+    /// Brings the window with these words in its title to the front. Gives its whole title.
+    pub async fn bring(&self, words: &str) -> Result<String, String> {
+        match &self.way {
+            Way::Kwin(kwin) => kwin.bring(words).await,
+            Way::Plain(plain) => plain.bring(words).await,
+            Way::Portal(_) => Err("Bu masaüstü pencereleri dışarıya bildirmiyor.".into()),
+        }
+    }
+
     /// The screen, and in words what is in the window in front.
     pub async fn observe(&self, may_ask: bool) -> Result<(CapturedFrame, String, String), String> {
         let chosen = self.chosen();

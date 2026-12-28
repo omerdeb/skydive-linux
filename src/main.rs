@@ -4,6 +4,7 @@ mod agent;
 #[allow(non_camel_case_types, non_upper_case_globals, dead_code)]
 mod at;
 mod chatgpt;
+mod cloud;
 mod commands;
 mod config;
 mod desktop;
@@ -110,13 +111,13 @@ fn tell_running(order: &str) -> bool {
     app.dbus_connection().is_some_and(|bus| bus.flush_sync(gio::Cancellable::NONE).is_ok())
 }
 
-fn launch_gui(demo: bool) {
+fn launch_gui(kind: ui::Kind) {
     shell::choose_backend();
     glib::set_prgname(Some("skydive-linux"));
     glib::set_application_name("Skydive Linux");
     let app = gtk::Application::new(
         Some(APP),
-        if demo || env::var_os("SKYDIVE_TEST_UI").is_some() {
+        if kind != ui::Kind::Own || env::var_os("SKYDIVE_TEST_UI").is_some() {
             gio::ApplicationFlags::NON_UNIQUE
         } else {
             Default::default()
@@ -129,7 +130,7 @@ fn launch_gui(demo: bool) {
     }
     app.connect_activate(move |a| {
         if a.active_window().is_none() && !IS_OPEN.swap(true, std::sync::atomic::Ordering::SeqCst) {
-            ui::open(a, demo);
+            ui::open(a, kind);
         } else {
             // It was started again: the person looks for it.
             ui::show_settings();
@@ -144,20 +145,22 @@ fn run() -> Result<(), String> {
         Some("--access-worker") => access::worker(),
         Some("--inspect-ui") => access::inspect_worker(&args.collect::<Vec<_>>()),
         Some("--mcp") => mcp::run_stdio()?,
+        // Only started by the one above.
+        Some("--mcp-cloud") => launch_gui(ui::Kind::Cloud),
         Some("--mcp-bridge") => outside::bridge(&args.next().unwrap_or_default())?,
-        Some("--demo") => launch_gui(true),
+        Some("--demo") => launch_gui(ui::Kind::Demo),
         Some("--settings") => {
             if let Some(section) = args.next() {
                 env::set_var("SKYDIVE_SETTINGS_SECTION", section);
             }
-            launch_gui(false);
+            launch_gui(ui::Kind::Own);
         }
         Some(order @ ("--talk" | "--stop")) => {
             if !tell_running(&order[2..]) && order == "--talk" {
-                launch_gui(false);
+                launch_gui(ui::Kind::Own);
             }
         }
-        Some("--quiet") => launch_gui(false),
+        Some("--quiet") => launch_gui(ui::Kind::Own),
         Some("--version") => println!("{}", env!("CARGO_PKG_VERSION")),
         Some("--doctor") => run_doctor()?,
         Some("--plan") => {
@@ -181,7 +184,7 @@ fn run() -> Result<(), String> {
                     .into(),
             );
         }
-        None => launch_gui(false),
+        None => launch_gui(ui::Kind::Own),
     }
     Ok(())
 }
