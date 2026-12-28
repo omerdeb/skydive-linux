@@ -17,7 +17,7 @@ conflicts=(skydive-linux)
 options=(!strip !debug)
 _file=skydive-linux-$pkgver-x86_64.tar.gz
 source=("$url/releases/download/v$pkgver/$_file")
-sha256sums=(9d5b86c4949903cd557114f4fba4e94ed315cccdc99206b7e616335145c1847d)
+sha256sums=(10c64954a95f5394c7c64fa54b1dd8f618196ee48beca2174ca1ab3473c117e6)
 if [[ -n ${SKYDIVE_LOCAL:-} ]]; then source=("$_file") sha256sums=(SKIP); fi
 PKGEXT=.pkg.tar.zst
 COMPRESSZST=(zstd -c -T0 -1 -)
