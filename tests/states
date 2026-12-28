@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""What the arrow and the cloud show of how it goes: thinking, working, paused by the person, failed, done. The model is played here, and
+the signs are looked for on the screen by their colour.
+
+    tests/states PROGRAM        With SHOTS=FOLDER the pictures are kept."""
+import http.server
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+program = sys.argv[1]
+here = os.path.dirname(os.path.abspath(__file__))
+sway = os.environ["SESSION_KIND"] in ("sway", "labwc")
+shots = os.environ.get("SHOTS") or tempfile.mkdtemp()
+AMBER, RED, GREEN = (255, 176, 32), (229, 57, 53), (34, 176, 107)
+failed, asked = [], []
+WORKS = ("click", {"x": 400, "y": 380})
+THERE = ("click", {"x": 900, "y": 600})
+# Each request, and how long the model thinks before it.
+STEPS = [(0.4, WORKS), (2.2, THERE), (2.5, None), (0.4, WORKS), (0.8, ("finish", {"summary": "Bitti."}))]
+
+
+class Model(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        seconds, step = STEPS[min(len(asked), len(STEPS) - 1)]
+        asked.append(time.time())
+        time.sleep(seconds)
+        if step:
+            call = {"id": f"c{len(asked)}", "type": "function", "function": {"name": step[0], "arguments": json.dumps(step[1])}}
+            answer = {"choices": [{"message": {"role": "assistant", "content": None, "tool_calls": [call]}, "finish_reason": "tool_calls"}]}
+        else:
+            answer = {"error": {"message": "played: it does not want to"}}
+        body = json.dumps(answer).encode()
+        self.send_response(200 if step else 400)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def wait(what, seconds=10):
+    until = time.time() + seconds
+    while time.time() < until:
+        if what():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def check(name, good, more=""):
+    print(("ok    " if good else "FAIL  ") + name + ("" if good else f" | {more}"), flush=True)
+    if not good:
+        failed.append(name)
+
+
+def shot(name):
+    file = os.path.join(shots, name + ".ppm")
+    subprocess.run(["grim", "-t", "ppm", file] if sway else ["import", "-silent", "-window", "root", "-depth", "8", file], check=True)
+    with open(file, "rb") as f:
+        assert f.readline().strip() == b"P6"
+        width, height = map(int, f.readline().split())
+        f.readline()
+        return width, height, f.read()
+
+
+def signs(picture, colour):
+    """How many points of a colour are at the cloud, and how many elsewhere."""
+    width, _, data = picture
+    at, cloud, elsewhere = -1, 0, 0
+    while (at := data.find(bytes(colour), at + 1)) >= 0:
+        if at % 3 == 0:
+            x, y = at // 3 % width, at // 3 // width
+            if y < 60 and abs(x - width / 2) < 40:
+                cloud += 1
+            elif y > 100:
+                elsewhere += 1
+    return cloud, elsewhere
+
+
+def sees(name, colour, good, seconds=2.5):
+    """A picture where the signs are as they should be, or the last one: a slow computer draws the cloud later."""
+    until = time.time() + seconds
+    while True:
+        cloud, arrow = signs(shot(name), colour)
+        if good(cloud > 40, arrow > 40) or time.time() > until:
+            return good(cloud > 40, arrow > 40), (cloud, arrow)
+
+
+def ask():
+    subprocess.run([program, "--talk"], check=True)
+    time.sleep(1.2)
+    subprocess.run(["wtype", "yaz"] if sway else ["xdotool", "type", "--delay", "30", "yaz"], check=True)
+    time.sleep(0.3)
+    subprocess.run(["wtype", "-k", "Return"] if sway else ["xdotool", "key", "Return"], check=True)
+
+
+model = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Model)
+threading.Thread(target=model.serve_forever, daemon=True).start()
+folder = os.path.join(os.environ["XDG_CONFIG_HOME"], "skydive-linux")
+os.makedirs(folder)
+with open(os.path.join(folder, "config.toml"), "w") as f:
+    f.write(f'provider = "custom"\nmodel = "played"\napi_base = "http://127.0.0.1:{model.server_port}/v1"\nopens_typing = true\nlanguage = "tr"\n')
+log = tempfile.mktemp()
+open(log, "w").close()
+fixture = subprocess.Popen([sys.executable, os.path.join(here, "window.py"), log])
+wait(lambda: "ready" in open(log).read(), 20)
+skydive = subprocess.Popen([program, "--quiet"])
+try:
+    time.sleep(4)
+    ask()
+    check("the model is asked", wait(lambda: len(asked) >= 2))
+    time.sleep(1.0)
+    seen = shot("1-thinks")
+    check("no sign while it thinks", not any(sum(signs(seen, c)) > 20 for c in (AMBER, GREEN)))
+    check("it goes on", wait(lambda: len(asked) >= 3))
+    time.sleep(0.2)
+    seen = shot("3-works")
+    check("nothing amber is left", sum(signs(seen, AMBER)) < 20, signs(seen, AMBER))
+    # The model refuses 2.5 s after it was asked.
+    time.sleep(max(0, asked[2] + 2.75 - time.time()))
+    check("failed, at the cloud and where the arrow was", *sees("4-failed", RED, lambda cloud, arrow: cloud and arrow, 1.0))
+    time.sleep(1.6)
+    check("the arrow has gone back", *sees("5-failed-back", RED, lambda cloud, arrow: cloud and not arrow))
+    # Asked while it is still there, it closes.
+    subprocess.run([program, "--talk"], check=True)
+    time.sleep(0.8)
+    ask()
+    check("the model is asked again", wait(lambda: len(asked) >= 5))
+    check("done, at the cloud alone", *sees("6-done", GREEN, lambda cloud, arrow: cloud and not arrow, 4))
+    time.sleep(3.5)
+    check("no sign stays", *sees("7-rests", GREEN, lambda cloud, arrow: not cloud and not arrow))
+    skydive.kill()
+    skydive.wait()
+    # Nobody can take the keyboard in a private session: the preview plays that too.
+    skydive = subprocess.Popen([program, "--demo"])
+    check("paused, at the cloud and at the arrow", *sees("8-paused", AMBER, lambda cloud, arrow: cloud and arrow, 9))
+    time.sleep(1.8)
+    check("and goes on by itself", *sees("9-goes-on", AMBER, lambda cloud, arrow: not cloud and not arrow))
+finally:
+    skydive.kill()
+    fixture.kill()
+print("states: " + ("all good" if not failed else f"{len(failed)} failed"))
+sys.exit(bool(failed))

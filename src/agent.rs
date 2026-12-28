@@ -483,12 +483,7 @@ fn call_summary(call: &ToolCall, cfg: &Config) -> String {
     match call.name.as_str() {
         "observe_screen" => say("Ekranı inceliyor", "Looking at the screen"),
         "use_screen" => say("Öteki monitöre geçiyor", "Going to the other monitor"),
-        "click" => format!(
-            "{} ({:.0}, {:.0})",
-            say("Tıklıyor", "Clicking"),
-            call.arguments["x"].as_f64().unwrap_or(0.0),
-            call.arguments["y"].as_f64().unwrap_or(0.0)
-        ),
+        "click" => say("Tıklıyor", "Clicking"),
         "move_mouse" => say("İmleci taşıyor", "Moving the pointer"),
         "drag" => say("Sürüklüyor", "Dragging"),
         "scroll" => say("Kaydırıyor", "Scrolling"),
@@ -1103,7 +1098,7 @@ pub fn spawn_demo(events: UnboundedSender<Told>, run: u64, screen: Frame, is_tur
         let steps = [
             (500, AgentEvent::Doing { title: pick("Adres çubuğuna tıklanıyor", "Clicking the address bar"), dry: false }),
             (0, AgentEvent::Mark(Some(mark(screen.2 * 0.3, screen.3 * 0.4, 260.0, 40.0)))),
-            (1900, AgentEvent::Doing { title: pick("Nereye basılacağını gösteriyor", "Showing where to press"), dry: false }),
+            (4000, AgentEvent::Doing { title: pick("Nereye basılacağını gösteriyor", "Showing where to press"), dry: false }),
             (0, AgentEvent::Mark(Some(guide(screen.2 * 0.422, screen.3 * 0.565, 96.0, 46.0)))),
             (2000, AgentEvent::Mark(None)),
             (0, AgentEvent::NeedApproval { summary: pick("“Gönder” düğmesine basılsın mı?", "Send this message?"), reason: pick("Önizleme: hiçbir şey yapılmaz.", "Preview: nothing will be sent."), by_voice: ByVoice::No }),

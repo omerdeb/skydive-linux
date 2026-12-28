@@ -70,6 +70,8 @@ jobs:
           for asks in sway kwin_wayland; do [ ! -e /usr/bin/$asks ] || setcap -r /usr/bin/$asks || true; done
           su tester -c "tests/session ${{ matrix.kind }} tests/every-desktop $PWD/bin/skydive-linux ${{ matrix.way }} ${{ matrix.flags }}"
           su tester -c "tests/session ${{ matrix.kind }} tests/whole-program $PWD/bin/skydive-linux"
+          # Layers, X11 with a compositor and X11 without one.
+          case "${{ matrix.kind }}" in sway | muffin | openbox) su tester -c "tests/session ${{ matrix.kind }} tests/states $PWD/bin/skydive-linux" ;; esac
 
   gnome:
     needs: test

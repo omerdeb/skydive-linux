@@ -55,6 +55,9 @@ On other desktops:
 - **Your voice stays here.** Whisper `large-v3-turbo` runs on the GPU through Vulkan. It is loaded when you speak and let go after five idle minutes (or kept warm if you prefer). Media playback on speakers lowers while you speak and comes back afterwards; headset and dummy streams are ignored during follow-up listening.
 - **Your mouse stays yours.** Buttons and empty fields are pressed through accessibility (AT-SPI) without touching your cursor. Where only the mouse works, it borrows the pointer briefly and puts it back. (On GNOME it cannot be put back: GNOME does not say where it was.)
 - **You are in charge.** Pick individually what it asks about before acting (sending, paying, deleting, trash, closing, copying, terminal/system, passwords). A click or a key of yours pauses it until you let go; pressing `Esc` twice, or the shortcut, stops it.
+- **You see how it goes at a glance.** The cloud and the arrow show whether it listens, thinks, works, waits for you, could not do it or is done. The arrow leaves a trail, and says beside it what it is doing.
+
+  ![Listening: waves that follow your voice. Thinking: light passes over the cloud. Working: the arrow is out. Paused: amber. It did not work: one shake and why. Done: a green tick](docs/states.png)
 - **Three ways of working, pace and rules.** Do it, show me where to press (with a red hand-drawn mark), or preview only. Choose pace (deliberate, balanced, fast), typing or paste-only, step limit, and persistent instructions in Settings.
 - **Real blurred glass.** On KDE Plasma, KWin blurs the background behind the status pill, bar and confirmation card.
 - **More than one monitor.** It opens on your main one; pull the cloud to another and it stays there. Say "do it on the right monitor" and it works there, and takes the window along. (On GNOME it works on the one you shared.)

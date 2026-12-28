@@ -11,7 +11,7 @@ use crate::{
     },
     hearing::{self, Said},
     outside,
-    overlay::Overlay,
+    overlay::{Look, Overlay},
     person::{self, Deed, Watch},
     secrets,
     sound,
@@ -53,6 +53,8 @@ enum State {
     Thinking,
     Acting,
     Asking,
+    /// Until the person lets go of the mouse and the keyboard.
+    Paused,
     Interrupted,
     Failed,
 }
@@ -65,6 +67,7 @@ impl State {
             Self::Thinking => "thinking",
             Self::Acting => "acting",
             Self::Asking => "asking",
+            Self::Paused => "paused",
             Self::Interrupted => "interrupted",
             Self::Failed => "failed",
         }
@@ -395,6 +398,8 @@ pub fn open(gtk_app: &gtk::Application, demo: bool) {
         let screen = shell::monitor_at(None).map(|m| shell::frame_of(&m)).unwrap_or_default();
         let is_turkish = !app.model.borrow().cfg.language.eq_ignore_ascii_case("en");
         agent::spawn_demo(told_sender, run, screen, is_turkish);
+        // In between the person takes the keyboard, and it waits.
+        glib::timeout_add_local_once(Duration::from_millis(1900), move || app.did(Deed::Key));
     } else {
         app.welcome();
     }
@@ -489,6 +494,8 @@ impl App {
     }
 
     fn draw(self: &Rc<Self>) {
+        // What it says at the end stands there instead of "done".
+        let has_answered = { let m = self.model.borrow(); m.answer.is_some() && !m.running && !m.bar };
         let state = {
             let m = self.model.borrow();
             let (state, title, detail) = m.pill.as_ref().map(|(s, t, d)| (s.name(), t.as_str(), d.as_str())).unwrap_or_default();
@@ -499,10 +506,21 @@ impl App {
                 "bar": m.bar, "status": m.status, "listening": m.listening,
                 "pill": m.pill.is_some(), "state": state, "title": title, "detail": detail,
                 "running": m.running, "left": m.left, "away": self.overlay.is_out(),
-                "answer": m.answer,
+                "answer": m.answer, "finished": has_answered,
             })
         };
         run_script(&self.view, "draw", &state);
+        let (look, word) = match &self.model.borrow().pill {
+            Some((State::Thinking, title, _)) => (Look::Thinking, title.clone()),
+            Some((State::Acting, title, _)) => (Look::Working, title.clone()),
+            Some((State::Paused, title, _)) => (Look::Paused, title.clone()),
+            // Why is said under the cloud.
+            Some((State::Failed, ..)) => (Look::Failed, self.say("Olmadı", "It did not work")),
+            Some((State::Done, ..)) => (Look::Done, String::new()),
+            _ if has_answered => (Look::Done, String::new()),
+            _ => (Look::Plain, String::new()),
+        };
+        self.overlay.set_look(look, &word);
         if self.is_shown() {
             self.cancel("leaving");
             if !self.window.is_visible() {
@@ -1376,11 +1394,11 @@ impl App {
         if !std::mem::replace(&mut self.model.borrow_mut().paused, true) {
             let title = self.say("Duraklatıldı", "Paused");
             let detail = self.say("Siz bırakınca sürer. Durdurmak için iki kez Esc.", "Goes on when you let go. Esc twice to stop.");
-            self.pill(State::Interrupted, title, detail);
+            self.pill(State::Paused, title, detail);
         }
         self.after("resume", GIVES_WAY.as_millis() as u64, |app| {
             app.model.borrow_mut().paused = false;
-            let is_paused = matches!(app.model.borrow().pill, Some((State::Interrupted, ..)));
+            let is_paused = matches!(app.model.borrow().pill, Some((State::Paused, ..)));
             if app.model.borrow().running && is_paused {
                 let title = app.say("Çalışıyorum", "Working");
                 app.pill(State::Thinking, title, String::new());
