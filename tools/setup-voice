@@ -1,19 +1,86 @@
 #!/bin/sh
 set -eu
+
+libs_only=0
+force=0
+
+usage() {
+  cat <<'EOF'
+Usage: ./tools/setup-voice [OPTIONS]
+
+Build whisper.cpp static libraries into build/whisper/ and download the
+ggml-large-v3-turbo-q5_0.bin speech model into .runtime/.
+
+Options:
+  --libs-only  Only build whisper.cpp static libraries (skip 550 MB model download)
+  --force      Rebuild whisper.cpp even if static libraries already exist
+  -h, --help   Show this help message and exit
+EOF
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --libs-only) libs_only=1 ;;
+    --force) force=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *)
+      printf 'Unknown option: %s\n' "$1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+
 cd "$(dirname "$0")/.."
-mkdir -p build/whisper .runtime
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+mkdir -p build/whisper
+if [ "$libs_only" -eq 0 ]; then
+  mkdir -p .runtime
+fi
+
+need_libs=0
+if [ "$force" -eq 1 ]; then
+  need_libs=1
+else
+  for lib in libwhisper.a libggml.a libggml-cpu.a libggml-vulkan.a libggml-base.a; do
+    if [ ! -f "build/whisper/$lib" ]; then
+      need_libs=1
+      break
+    fi
+  done
+fi
+
 model=ggml-large-v3-turbo-q5_0.bin
 sha=394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2
-if ! echo "$sha  .runtime/$model" | sha256sum -c --status 2>/dev/null; then
- curl --proto '=https' --proto-redir '=https' -fL --retry 3 "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/$model" -o "$tmp/model"
- echo "$sha  $tmp/model" | sha256sum -c -
- install -m644 "$tmp/model" ".runtime/$model"
+
+need_model=0
+if [ "$libs_only" -eq 0 ]; then
+  if ! echo "$sha  .runtime/$model" | sha256sum -c --status 2>/dev/null; then
+    need_model=1
+  fi
 fi
-git clone --branch v1.8.2 --depth 1 https://github.com/ggml-org/whisper.cpp.git "$tmp/src"
-test "$(git -C "$tmp/src" rev-parse HEAD)" = 4979e04f5dcaccb36057e059bbaed8a2f5288315
-map="-ffile-prefix-map=$tmp/src=whisper.cpp -ffile-prefix-map=$tmp/b=build"
-cmake -S "$tmp/src" -B "$tmp/b" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_VULKAN=ON -DWHISPER_BUILD_TESTS=OFF -DCMAKE_C_FLAGS="$map" -DCMAKE_CXX_FLAGS="$map"
-cmake --build "$tmp/b" --target whisper -j "${JOBS:-3}"
-cp "$tmp/b/src/libwhisper.a" "$tmp/b"/ggml/src/libggml*.a "$tmp/b/ggml/src/ggml-vulkan/libggml-vulkan.a" build/whisper/
+
+if [ "$need_model" -eq 0 ] && [ "$need_libs" -eq 0 ]; then
+  echo "whisper.cpp static libraries already exist in build/whisper/ (use --force to rebuild)."
+  exit 0
+fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+if [ "$need_model" -eq 1 ]; then
+  curl --proto '=https' --proto-redir '=https' -fL --retry 3 "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/$model" -o "$tmp/model"
+  echo "$sha  $tmp/model" | sha256sum -c -
+  install -m644 "$tmp/model" ".runtime/$model"
+fi
+
+if [ "$need_libs" -eq 1 ]; then
+  git clone --branch v1.8.2 --depth 1 https://github.com/ggml-org/whisper.cpp.git "$tmp/src"
+  test "$(git -C "$tmp/src" rev-parse HEAD)" = 4979e04f5dcaccb36057e059bbaed8a2f5288315
+  map="-ffile-prefix-map=$tmp/src=whisper.cpp -ffile-prefix-map=$tmp/b=build"
+  cmake -S "$tmp/src" -B "$tmp/b" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_VULKAN=ON -DWHISPER_BUILD_TESTS=OFF -DCMAKE_C_FLAGS="$map" -DCMAKE_CXX_FLAGS="$map"
+  cmake --build "$tmp/b" --target whisper -j "${JOBS:-3}"
+  cp "$tmp/b/src/libwhisper.a" "$tmp/b"/ggml/src/libggml*.a "$tmp/b/ggml/src/ggml-vulkan/libggml-vulkan.a" build/whisper/
+else
+  echo "whisper.cpp static libraries already exist in build/whisper/ (use --force to rebuild)."
+fi

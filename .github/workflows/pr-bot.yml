@@ -145,7 +145,7 @@ jobs:
                   "Quick review checklist:\n"
                   "- [ ] Headless unit tests pass locally (`cargo test --locked` or `cargo test --bin skydive-linux <filter>`)\n"
                   "- [ ] PR targets `main` and stays focused on one issue or improvement\n"
-                  "- [ ] Changes follow [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md)\n"
+                  f"- [ ] Changes follow [CONTRIBUTING.md](https://github.com/{REPO}/blob/main/CONTRIBUTING.md) and [SECURITY.md](https://github.com/{REPO}/blob/main/SECURITY.md)\n"
               )
 
 
@@ -166,6 +166,8 @@ jobs:
                           {"labels": to_add},
                       )
                   if not author or author.lower() == OWNER or author.endswith("[bot]"):
+                      continue
+                  if "needs-star" in current:
                       continue
                   if not has_bot_comment(pr_num):
                       gh_request(
