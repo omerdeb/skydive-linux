@@ -13,6 +13,9 @@
 [![Rust](https://img.shields.io/badge/Rust-native-orange.svg)](../Cargo.toml)
 [![KDE, GNOME, Xfce, Cinnamon, MATE, Sway](https://img.shields.io/badge/Masa%C3%BCst%C3%BC-KDE%20%C2%B7%20GNOME%20%C2%B7%20Xfce%20%C2%B7%20Cinnamon%20%C2%B7%20MATE%20%C2%B7%20Sway-1d99f3.svg)](#hangi-masaüstlerinde-çalışır)
 [![Yerel Whisper GPU](https://img.shields.io/badge/Whisper-Vulkan%20GPU-16a34a.svg)](../README.md#build)
+[![İyi İlk Sorunlar](https://img.shields.io/github/issues/omerdeb/skydive-linux/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+[![PR'lar Açık](https://img.shields.io/badge/PR-a%C3%A7%C4%B1k-brightgreen.svg)](../CONTRIBUTING.md)
+[![Katkıda Bulunanlar](https://img.shields.io/github/contributors/omerdeb/skydive-linux?label=katk%C4%B1da%20bulunanlar&color=blue)](https://github.com/omerdeb/skydive-linux/graphs/contributors)
 
 Linux masaüstünüze ne yapacağını söyleyin ya da yazın. Skydive ekranın üstünde parlak bir bulut olarak durur, siz kapatana kadar dinler ve kendi siyah imleciyle basacağı yere gidip işi bitince geri döner. Fareniz yerinde kalır. [English](../README.md)
 
@@ -104,10 +107,21 @@ Fareye ve klavyeye dokunduğunuzu fark edip duraklaması için kullanıcınızı
 
 ## Katkıda bulunma
 
-Katkılara açığız — başlangıç görevlerinin çoğu saf Rust mantığı, paketleme veya belgeler üzerinedir ve **tamamen başsız (headless)** çalışır (`cargo test --locked`; KDE Plasma veya GPU gerekmez):
+Katkılara açığız — başlangıç görevlerinin çoğu KDE Plasma, GPU ya da 550 MB konuşma modeli olmadan **tamamen başsız (headless)** çalışır:
 
-- Başlamadan önce [CONTRIBUTING.md](../CONTRIBUTING.md) dosyasını okuyun (sorun üstlenmeden veya PR açmadan önce depoya yıldız verin).
-- 5 dakikalık başlangıç rehberi için [Tartışma #1](https://github.com/omerdeb/skydive-linux/discussions/1) başlığına göz atın.
-- Açık [`good first issue`](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) görevlerinden birini seçin.
+1. **Depoya yıldız verin** (dış PR'lar yıldız gerektirir; yıldızsız PR'lar geçici olarak kapatılır, yıldız verince kendiliğinden yeniden açılır).
+2. **Hızla hazırlanın:** [GitHub Codespaces](https://codespaces.new/omerdeb/skydive-linux) ile tek tıkta açın ya da yerelde `./tools/setup-voice --libs-only && cargo test --locked` çalıştırın.
+3. **Bir [`good first issue`](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) seçin**, `/claim` yazıp `main` dalına PR açın.
+
+Katkı alanları:
+
+- **Rust çekirdek, CLI ve testler:** yerel anlık komutlar, ses kısma, ayarlar, gizli bilgi maskeleme ve birim testleri.
+- **Masaüstü testi:** Hyprland, COSMIC, Budgie veya LXQt üzerinde deneyip giriş ve ekran görüntüsü davranışını bildirme.
+- **Paketleme:** Nix flake, systemd kullanıcı servisi, ARM64 derlemeleri ve dağıtım paketleri.
+- **Belgeler ve çeviriler:** rehberler, MCP örnekleri ve farklı dillerde README çevirileri.
+
+Ayrıntılı mimari harita ve PR listesi için [CONTRIBUTING.md](../CONTRIBUTING.md) dosyasına ya da [Tartışma #1](https://github.com/omerdeb/skydive-linux/discussions/1) başlığına göz atın.
+
+<a href="https://github.com/omerdeb/skydive-linux/graphs/contributors"><img src="https://contrib.rocks/image?repo=omerdeb/skydive-linux" alt="Contributors" /></a>
 
 Kaynaktan derleme, gizlilik ve teşekkürler için [README](../README.md).

@@ -4,38 +4,58 @@ Thank you for contributing to Skydive Linux. All pull requests target the `main`
 
 ## Before You Contribute (Star Requirement)
 
-Before requesting assignment on an issue or opening a pull request, please **star this repository** on GitHub.
+Before claiming an issue or opening a pull request, please **star this repository** on GitHub.
 
-- **Claiming an issue:** Issue claims are verified against repository stargazers before assignment. Star the repo first, then leave a short comment on the issue explaining your approach.
-- **Pull requests:** External pull requests are automatically checked by [`.github/workflows/star-check.yml`](.github/workflows/star-check.yml) (`star-check`). Once you star the repository, the check flips to green automatically.
+1. **Star the repository** using the ⭐ **Star** button at the top right.
+2. **Claim an issue:** Comment `/claim` (with a short note on your plan) on an unassigned issue. The bot checks stargazers before acknowledging your claim.
+3. **Open your PR:** External pull requests are automatically checked by [`.github/workflows/star-check.yml`](.github/workflows/star-check.yml) (`star-check`). Unstarred external PRs are automatically labeled `needs-star` and temporarily closed. As soon as you star the repository, the PR is **reopened automatically within seconds** and `star-check` turns green (you can also comment `/check-star` on the PR to re-verify immediately).
+
+## Pick a Task by Skill
+
+| Area | Good for | Open Issues |
+| --- | --- | --- |
+| **Rust core, CLI & tests** | Instant local commands, parsing, config, audio ducking, redaction, unit tests | [`area:core`](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%3Acore) · [`area:voice`](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%3Avoice) · [`area:tests`](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%3Atests) |
+| **Desktop / Wayland testing** | Testing real sessions on Hyprland, COSMIC, Budgie, LXQt, or keymap/input edge cases | [`area:desktop`](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%3Adesktop) · [`accessibility`](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3Aaccessibility) |
+| **Packaging, Nix, systemd & ARM64** | CI workflows, Nix flake, systemd unit, distros, and ARM64 builds | [`area:ci`](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%3Aci) |
+| **Docs, MCP & translations** | MCP tooling, guides, contributor ergonomics, and localized READMEs | [`area:docs`](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%3Adocs) · [`area:mcp`](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%3Amcp) |
+
+New here? Start with [`good first issue`](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [`help wanted`](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
 
 ## Your First PR in 5 Minutes (Headless `cargo test` — No KDE/GPU Needed)
 
-Most [`good first issue`](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) tasks test or improve pure Rust logic (command parsing, key mapping, audio ducking heuristics, secret redaction, MCP JSON-RPC, config handling, or packaging/docs) and run **100% headless** — you do **not** need KDE Plasma, a Wayland compositor, X11, or a Vulkan GPU.
+Most [`good first issue`](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) tasks test or improve pure Rust logic (command parsing, key mapping, audio ducking heuristics, secret redaction, MCP JSON-RPC, config handling, or packaging/docs) and run **100% headless** — you do **not** need KDE Plasma, a Wayland compositor, X11, a Vulkan GPU, or the 550 MB speech model.
 
-1. **Star this repository** on GitHub (`star-check` verifies external PRs automatically).
-2. **Pick an unassigned [`good first issue`](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)** (check assignees and comments first) and post a 1–2 sentence comment outlining your plan.
-3. **Prepare the build environment once** (Debian/Ubuntu example; see [`.github/workflows/test.yml`](.github/workflows/test.yml) for the exact CI dependencies):
+### Option A: 1-Click GitHub Codespaces (Zero Local Setup)
 
-   ```sh
-   sudo apt install build-essential cmake ninja-build pkg-config git curl glslc \
-     libvulkan-dev libgtk-3-dev libwebkit2gtk-4.1-dev libatspi2.0-dev \
-     libxkbcommon0 libgtk-layer-shell0 libwayland-dev desktop-file-utils
-   ./tools/setup-voice
-   ```
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/omerdeb/skydive-linux)
 
-   `build.rs` links against the static `whisper.cpp` libraries built into `build/whisper/` by `./tools/setup-voice`. You do not need a GPU or desktop session to compile and run the unit test suite.
-4. **Run headless unit tests locally:**
+This uses [`.devcontainer/devcontainer.json`](.devcontainer/devcontainer.json) (`rust:trixie`) to install all headless build dependencies and run `./tools/setup-voice --libs-only` automatically. Once the container finishes starting, run:
 
-   ```sh
-   # Run all headless unit tests (skips the #[ignore] graphical desktop integration test)
-   cargo test --locked
+```sh
+cargo test --locked
+```
 
-   # Or run tests for a single module
-   cargo test --bin skydive-linux hearing::tests
-   ```
+### Option B: Local Headless Setup (No 550 MB Model Download)
 
-5. **Open a focused PR targeting `main`** and include `Fixes #<number>` in the description.
+Debian/Ubuntu example (see [`.github/workflows/test.yml`](.github/workflows/test.yml) for the exact CI dependencies):
+
+```sh
+sudo apt install build-essential cmake ninja-build pkg-config git curl glslc glslang-tools \
+  libvulkan-dev libgtk-3-dev libwebkit2gtk-4.1-dev libatspi2.0-dev \
+  libxkbcommon0 libgtk-layer-shell0 libwayland-dev desktop-file-utils
+./tools/setup-voice --libs-only
+cargo test --locked
+```
+
+`build.rs` links against the static `whisper.cpp` libraries built into `build/whisper/`. Passing `--libs-only` skips downloading the 550 MB `.runtime/ggml-large-v3-turbo-q5_0.bin` model, and existing libraries are reused unless you pass `--force`.
+
+Run tests for a single module with:
+
+```sh
+cargo test --bin skydive-linux hearing::tests
+```
+
+When you are ready, open a focused PR targeting `main` and include `Fixes #<number>` in the description.
 
 ### Running the Graphical AT-SPI Integration Test (Optional)
 
@@ -78,12 +98,12 @@ Skydive Linux is a native Rust binary crate (`Cargo.toml` / `src/main.rs`) paire
     tests/session xfwm4 tests/every-desktop "$PWD/target/debug/skydive-linux" x11
     tests/session xfwm4 tests/whole-program "$PWD/target/debug/skydive-linux"
     ```
-  - `tools/`: Voice setup (`setup-voice`), user install (`install-user`), packaging (`build-deb`, `build-rpm`, `build-tar`, all of them with `build-all` in the container of `packaging/build.Dockerfile`), and asset generators.
+  - `tools/`: Voice setup (`setup-voice`, supporting `--libs-only` and `--force`), user install (`install-user`), packaging (`build-deb`, `build-rpm`, `build-tar`, all of them with `build-all` in the container of `packaging/build.Dockerfile`), and asset generators.
   - `docs/`: Documentation, localized README (`docs/TR.md`), and demo media.
 
 ## Pull Request Standards
 
-- **Star requirement:** External pull requests must come from an account that has starred this repository ([`.github/workflows/star-check.yml`](.github/workflows/star-check.yml)).
+- **Star requirement:** External pull requests must come from an account that has starred this repository ([`.github/workflows/star-check.yml`](.github/workflows/star-check.yml)). Unstarred PRs are labeled `needs-star` and temporarily closed until you star the repo (reopened automatically, or via `/check-star`).
 - **Target branch:** Open all pull requests against `main`.
 - **Single focused topic:** Keep each PR scoped to one bug fix, test suite, feature, or documentation improvement.
 - **Tests required:** Add or update headless unit tests in `src/` for behavioral changes and confirm `cargo test --locked` passes.

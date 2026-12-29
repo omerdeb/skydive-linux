@@ -13,6 +13,9 @@
 [![Built with Rust](https://img.shields.io/badge/Rust-native-orange.svg)](Cargo.toml)
 [![KDE, GNOME, Xfce, Cinnamon, MATE, Sway](https://img.shields.io/badge/Desktops-KDE%20%C2%B7%20GNOME%20%C2%B7%20Xfce%20%C2%B7%20Cinnamon%20%C2%B7%20MATE%20%C2%B7%20Sway-1d99f3.svg)](#where-it-works)
 [![Local Whisper GPU](https://img.shields.io/badge/Whisper-Vulkan%20GPU-16a34a.svg)](#build)
+[![Good First Issues](https://img.shields.io/github/issues/omerdeb/skydive-linux/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+[![Contributors](https://img.shields.io/github/contributors/omerdeb/skydive-linux?color=blue)](https://github.com/omerdeb/skydive-linux/graphs/contributors)
 
 Tell your Linux desktop what to do, by voice or by typing. Skydive sits as a lit cloud at the top of your screen, listens until you close it, and sends its own black arrow to press what you asked while keeping your mouse where it is. [Türkçe](docs/TR.md)
 
@@ -158,11 +161,22 @@ The blur behind the glass is KWin's; elsewhere the panels are simply darker. Whi
 
 ## Contributing
 
-Pull requests are welcome — most starter tasks target pure Rust logic, packaging, or docs and run **100% headless** (`cargo test --locked`, no KDE Plasma or GPU needed):
+Pull requests are welcome — most starter tasks run **100% headless** without KDE Plasma, a GPU, or the 550 MB speech model:
 
-- Read [CONTRIBUTING.md](CONTRIBUTING.md) first (please star the repository before claiming an issue or opening a PR).
-- Start with the onboarding guide in [Discussion #1](https://github.com/omerdeb/skydive-linux/discussions/1).
-- Pick an open [`good first issue`](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+1. **Star this repository** (external PRs require a star; unstarred PRs are temporarily paused and reopen automatically once starred).
+2. **Set up in seconds:** open in [GitHub Codespaces](https://codespaces.new/omerdeb/skydive-linux), or run `./tools/setup-voice --libs-only && cargo test --locked` locally.
+3. **Pick a [`good first issue`](https://github.com/omerdeb/skydive-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)**, comment `/claim`, and open a PR targeting `main`.
+
+Ways to help:
+
+- **Rust core, CLI & tests:** local instant commands, audio ducking, config, redaction, and unit tests.
+- **Desktop testing:** try Skydive on Hyprland, COSMIC, Budgie, or LXQt and report how input and screenshots behave.
+- **Packaging:** Nix flake, systemd user service, ARM64 builds, and distro packages.
+- **Docs & translations:** guides, MCP examples, and localized READMEs.
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for the full architecture map and PR checklist, or join [Discussion #1](https://github.com/omerdeb/skydive-linux/discussions/1).
+
+<a href="https://github.com/omerdeb/skydive-linux/graphs/contributors"><img src="https://contrib.rocks/image?repo=omerdeb/skydive-linux" alt="Contributors" /></a>
 
 ## Credits
 
