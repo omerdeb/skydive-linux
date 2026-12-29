@@ -893,9 +893,10 @@ impl AgentRuntime {
             return None;
         }
         let steps = if call.name == "batch_actions" { parts(call) } else { vec![call.clone()] };
+        let (http, app, picture) = (&self.http, self.active_app.as_str(), self.picture.as_deref());
         let looks = steps.iter().filter(|s| decide::is_worth(s)).map(|step| async move {
             let there = step.arguments["x"].as_f64().zip(step.arguments["y"].as_f64()).and_then(|(x, y)| seen(x, y));
-            decide::look(&self.http, cfg, step, &self.active_app, there.as_deref(), self.picture.as_deref()).await
+            decide::look(http, cfg, step, app, there.as_deref(), picture).await
         });
         let found = futures::future::join_all(looks).await;
         // The strictest of them counts for all.
