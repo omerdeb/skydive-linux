@@ -64,6 +64,7 @@ On other desktops:
 - **Your voice stays here.** Whisper `large-v3-turbo` runs on the GPU through Vulkan. It is loaded when you speak and let go after five idle minutes (or kept warm if you prefer). Media playback on speakers lowers while you speak and comes back afterwards; headset and dummy streams are ignored during follow-up listening.
 - **Your mouse stays yours.** Buttons and empty fields are pressed through accessibility (AT-SPI) without touching your cursor. Where only the mouse works, it borrows the pointer briefly and puts it back. (On GNOME it cannot be put back: GNOME does not say where it was.)
 - **You are in charge.** Pick individually what it asks about before acting (sending, paying, deleting, trash, closing, copying, terminal/system, passwords). A click or a key of yours pauses it until you let go; pressing `Esc` twice, or the shortcut, stops it.
+- **A second look, if you want one.** The words of each step are always checked. A small decision model you run yourself, such as [MOBIUS-1 Flash](https://huggingface.co/vllm-sr/mobius-1-flash-INT4), can also look at the place about to be pressed, so a send button that is only an icon is asked about too. See [Decision model](#decision-model).
 - **You see how it goes at a glance.** The cloud and the arrow show whether it listens, thinks, works, waits for you, could not do it or is done. The arrow leaves a trail, and says beside it what it is doing.
 
   ![Listening: waves that follow your voice. Thinking: light passes over the cloud. Working: the arrow is out. Paused: amber. It did not work: one shake and why. Done: a green tick](docs/states.png)
@@ -141,9 +142,26 @@ cargo build --release
 
 On Plasma, Skydive needs no permission window: KWin grants the input and screenshot interfaces to the program named in the installed desktop file.
 
+## Decision model
+
+Optional, and off until you give an address in **Settings > Confirmations**. Any server that speaks the System One API (`POST /v1/systemone`) and reads pictures will do. For MOBIUS-1 Flash, its makers give this command and advise a 12 GB graphics card for the INT4 version:
+
+```sh
+vllm-sr serve vllm-sr/mobius-1-flash-INT4 --engine --platform rocm   # or cuda
+```
+
+The address is then `http://localhost:8899`, and **Test** asks it one question.
+
+- It is asked only about clicks and the keys that press something (Enter, Space, Delete), and only when the words of the step raised no question already.
+- It can only add questions. Whatever Skydive asks about today, it still asks about.
+- If it does not answer within six seconds, Skydive tells you and asks before that step.
+- For a click it gets the part of the screen around the place, for a key the whole screen. Plain `http://` is accepted only for this computer.
+
+It does not replace the main model: it answers questions, it does not plan steps. The tests run against a stand-in that answers as the documentation of the model says; the model itself has not been tried with Skydive yet. Reports are welcome.
+
 ## Privacy
 
-What you ask and a picture of the screen go to your provider, only when you ask for something the computer cannot do by itself. Password fields in the window in front are blacked out, as far as they can be recognised, and Skydive does not type in them. The conversation is kept in memory only. See [SECURITY.md](SECURITY.md).
+What you ask and a picture of the screen go to your provider, only when you ask for something the computer cannot do by itself. If you turned on a [decision model](#decision-model), a picture of the place to press goes to that address too. Password fields in the window in front are blacked out, as far as they can be recognised, and Skydive does not type in them. The conversation is kept in memory only. See [SECURITY.md](SECURITY.md).
 
 ## Where it works
 

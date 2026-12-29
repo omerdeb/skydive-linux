@@ -280,6 +280,10 @@ pub struct Config {
     pub wake: bool,
     pub wake_names: String,
     pub max_steps: usize,
+    /// Where a decision model answers, as `http://localhost:8899`. Empty is without one.
+    pub decision_base: String,
+    /// Its name, for a server that has several.
+    pub decision_model: String,
     pub portal_restore_token: Option<String>,
     /// "system", "light" or "dark".
     pub theme: String,
@@ -316,6 +320,8 @@ impl Default for Config {
             wake: false,
             wake_names: NAMES.into(),
             max_steps: 25,
+            decision_base: String::new(),
+            decision_model: String::new(),
             portal_restore_token: None,
             theme: "system".into(),
             show_marks: true,

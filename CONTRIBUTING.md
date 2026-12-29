@@ -75,6 +75,7 @@ Skydive Linux is a native Rust binary crate (`Cargo.toml` / `src/main.rs`) paire
   - `src/agent.rs`: Observe → act → observe loop, per-category approval rules, pace, and persistent instructions.
   - `src/fast.rs` & `src/commands.rs`: Instant local command planner (apps, sites, search, media, window management, arithmetic) that executes without calling an LLM.
   - `src/config.rs` & `src/secrets.rs`: TOML config loading/saving, provider presets, model capability detection, and Secret Service keyring access.
+  - `src/decide.rs`: Optional second look at a step by a decision model (System One API); it can only add questions.
   - `src/redact.rs`: Redacts API keys, Bearer tokens, and URL credentials from logs/errors.
   - `src/llm.rs`, `src/chatgpt.rs`, `src/outside.rs`: OpenAI/Anthropic/OpenRouter/Google/Ollama clients, ChatGPT plan auth, and external ACP/MCP plan runners (Claude Code, Copilot, OpenCode, etc.).
   - `src/access.rs`, `src/at.rs`, `src/person.rs`, `src/theme.rs`: AT-SPI accessibility clicks/text entry, human input pause detection (`/dev/input`), and freedesktop portal theme watching.

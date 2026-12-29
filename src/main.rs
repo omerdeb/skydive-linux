@@ -7,6 +7,7 @@ mod chatgpt;
 mod cloud;
 mod commands;
 mod config;
+mod decide;
 mod desktop;
 #[allow(non_camel_case_types, non_upper_case_globals, dead_code)]
 mod ffi;

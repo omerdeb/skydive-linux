@@ -3,6 +3,7 @@
 
 use crate::{
     config::{AgentMode, Ask, ByVoice, Config, Pace, SafetyMode},
+    decide,
     desktop::{kwin::Frame, DesktopController},
     fast::{self, Job},
     llm::{ContentPart, LlmClient, Message, Role, ToolCall, ToolDef},
@@ -561,6 +562,11 @@ pub struct AgentRuntime {
     overheard: bool,
     paste: bool,
     pace: Pace,
+    http: reqwest::Client,
+    /// The last picture of the screen, for the second look.
+    picture: Option<String>,
+    /// The decision model did not answer in this run, and the person knows.
+    without_second_look: bool,
 }
 
 /// The person stopped it. There is nothing more to say.
@@ -568,7 +574,7 @@ struct Stopped;
 
 impl AgentRuntime {
     pub fn new(desktop: DesktopController, events: UnboundedSender<Told>, words: UnboundedReceiver<Word>, runs: Runs) -> Self {
-        Self { client: LlmClient::new(), desktop, events, words, history: Vec::new(), runs, run: 0, active_app: String::new(), outside: None, overheard: false, paste: false, pace: Pace::Fast }
+        Self { client: LlmClient::new(), desktop, events, words, history: Vec::new(), runs, run: 0, active_app: String::new(), outside: None, overheard: false, paste: false, pace: Pace::Fast, http: reqwest::Client::new(), picture: None, without_second_look: false }
     }
 
     fn tell(&self, event: AgentEvent) {
@@ -634,6 +640,8 @@ impl AgentRuntime {
     async fn work(&mut self, prompt: String, audio_wav: Option<Vec<u8>>, cfg: Config) -> Result<(), Stopped> {
         self.paste = cfg.paste;
         self.pace = cfg.pace;
+        self.without_second_look = false;
+        self.picture = None;
         self.desktop.choose_no_screen();
         self.tell(AgentEvent::Thinking);
         self.desktop.return_focus().await;
@@ -823,7 +831,11 @@ impl AgentRuntime {
                 || (cfg.mode == AgentMode::Guide && !matches!(call.name.as_str(), "observe_screen" | "annotate" | "wait"));
             let desktop = self.desktop.clone();
             let seen = move |x, y| desktop.element_at(x, y).map(|e| e.name);
-            if let Some((reason, by_voice)) = (!is_dry).then(|| is_risky(&call, cfg, &seen)).flatten() {
+            let mut asked = (!is_dry).then(|| is_risky(&call, cfg, &seen)).flatten();
+            if asked.is_none() && !is_dry {
+                asked = self.second_look(&call, cfg, &seen).await;
+            }
+            if let Some((reason, by_voice)) = asked {
                 let summary = match call.name.as_str() {
                     // What runs is what is approved, not how the model puts it.
                     "run_command" => call.arguments["command"].as_str().unwrap_or("").to_owned(),
@@ -871,7 +883,51 @@ impl AgentRuntime {
     async fn look(&mut self, may_ask: bool) -> Result<(String, String), String> {
         let (frame, words, app) = self.desktop.observe(may_ask).await?;
         self.active_app = app;
+        self.picture = Some(frame.jpeg_b64.clone());
         Ok((format!("[Ekran {}x{}]\n{words}", frame.orig_w, frame.orig_h), frame.jpeg_b64))
+    }
+
+    /// What the words did not say, a decision model may see. It only adds questions; when it does not answer, that is one too.
+    async fn second_look(&mut self, call: &ToolCall, cfg: &Config, seen: &(dyn Fn(f64, f64) -> Option<String> + Sync)) -> Option<(String, ByVoice)> {
+        if !decide::is_on(cfg) || self.without_second_look {
+            return None;
+        }
+        let steps = if call.name == "batch_actions" { parts(call) } else { vec![call.clone()] };
+        let looks = steps.iter().filter(|s| decide::is_worth(s)).map(|step| async move {
+            let there = step.arguments["x"].as_f64().zip(step.arguments["y"].as_f64()).and_then(|(x, y)| seen(x, y));
+            decide::look(&self.http, cfg, step, &self.active_app, there.as_deref(), self.picture.as_deref()).await
+        });
+        let found = futures::future::join_all(looks).await;
+        // The strictest of them counts for all.
+        let strict = |ask: &Ask| match ask.by_voice() {
+            ByVoice::No => 3,
+            ByVoice::WithName => 2,
+            ByVoice::ToSend => 1,
+            ByVoice::Yes => 0,
+        };
+        if let Some(ask) = found.iter().filter_map(|f| f.as_ref().ok().copied().flatten()).max_by_key(strict) {
+            let what = match ask {
+                Ask::Send => cfg.say("göndermek veya yayınlamak", "sending or publishing"),
+                Ask::Pay => cfg.say("ödemek veya satın almak", "paying or buying"),
+                Ask::Delete => cfg.say("kalıcı olarak silmek", "deleting for good"),
+                Ask::Trash => cfg.say("çöpe taşımak", "moving to the trash"),
+                Ask::Close => cfg.say("kapatmak", "closing"),
+                Ask::Copy => cfg.say("kopyalamak veya yapıştırmak", "copying or pasting"),
+                Ask::System => cfg.say("terminali veya sistem ayarlarını açmak", "opening a terminal or the system settings"),
+                Ask::Passwords => cfg.say("şifre veya kurulum", "a password or an installer"),
+            };
+            return Some((format!("{}: {what}", cfg.say("Karar modeline göre", "The decision model sees")), ask.by_voice()));
+        }
+        let why = found.into_iter().find_map(Result::err)?;
+        eprintln!("Karar modeli: {why}");
+        self.without_second_look = true;
+        Some((
+            cfg.say(
+                &format!("Karar modeli yanıt vermedi ({why}). Bu istekte yalnız sözcüklere bakılacak."),
+                &format!("The decision model did not answer ({why}). For this request only the words are checked."),
+            ),
+            ByVoice::Yes,
+        ))
     }
 
     fn shorten_history(&mut self) {
@@ -1357,6 +1413,48 @@ mod tests {
         assert!(matches!(ended, Ok(false)));
         assert!(matches!(told.recv().await, Some((1, AgentEvent::NeedAnswer { question })) if question == "Hangisi?"));
         assert!(agent.history.last().unwrap().text_joined().contains("mavi olan"));
+    }
+
+    /// Pressing Enter, which no word says anything about, with a decision model that answers so.
+    async fn enter(answers: Vec<(u16, serde_json::Value)>, words: &[bool]) -> (Vec<String>, String) {
+        let (address, _sent) = decide::tests::server(answers).await;
+        let (mut agent, mut told, say, _) = runtime();
+        words.iter().for_each(|yes| say.send(Word::Approve(*yes)).unwrap());
+        let cfg = Config { decision_base: address, ..Config::default() };
+        assert!(agent.act("", vec![call("press_keys", json!({"keys": ["enter"], "description": "Devam et"}))], &cfg).await.is_ok());
+        let mut reasons = Vec::new();
+        while let Ok((_, event)) = told.try_recv() {
+            if let AgentEvent::NeedApproval { reason, .. } = event {
+                reasons.push(reason);
+            }
+        }
+        (reasons, agent.history.last().unwrap().text_joined())
+    }
+
+    #[tokio::test]
+    async fn the_decision_model_adds_a_question() {
+        let (reasons, answer) = enter(vec![(200, decide::tests::sends(0.95))], &[false]).await;
+        assert!(reasons.len() == 1 && reasons[0].contains("göndermek"), "{reasons:?}");
+        assert!(answer.contains("onaylamadı"), "{answer}");
+    }
+
+    #[tokio::test]
+    async fn a_silent_decision_model_is_not_a_yes() {
+        let (reasons, answer) = enter(vec![(503, json!({}))], &[false]).await;
+        assert!(reasons.len() == 1 && reasons[0].contains("503"), "{reasons:?}");
+        assert!(answer.contains("onaylamadı"), "{answer}");
+    }
+
+    #[tokio::test]
+    async fn the_second_look_never_takes_a_question_away() {
+        let (address, mut sent) = decide::tests::server(vec![(200, decide::tests::sends(0.0))]).await;
+        let (mut agent, mut told, say, _) = runtime();
+        say.send(Word::Approve(false)).unwrap();
+        let cfg = Config { decision_base: address, ..Config::default() };
+        assert!(agent.act("", vec![call("click", json!({"x": 1, "y": 1, "description": "Mesajı gönder"}))], &cfg).await.is_ok());
+        assert!(matches!(told.recv().await, Some((_, AgentEvent::Mark(_) | AgentEvent::NeedApproval { .. }))));
+        assert!(agent.history.last().unwrap().text_joined().contains("onaylamadı"));
+        assert!(sent.try_recv().is_err(), "the words were enough");
     }
 
     #[tokio::test]
