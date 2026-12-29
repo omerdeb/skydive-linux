@@ -1782,6 +1782,7 @@ impl App {
             "program": program.map(|p| json!({"name": p.run.first(), "sign_in": p.sign_in, "is_there": outside::is_installed(c), "command": c.agent_command})),
             "unsaved": m.draft.is_some(), "greets": m.greets,
             "asks": Ask::ALL.map(|a| json!({"id": a, "on": c.asks_before.contains(&a)})), "every_step": c.safety == SafetyMode::AskEveryStep,
+            "decision_base": c.decision_base, "decision_model": c.decision_model,
             "asks_changed": c.asks_before.len() != Ask::DEFAULT.len() || Ask::DEFAULT.iter().any(|a| !c.asks_before.contains(a)),
             "opens_typing": c.opens_typing, "pace": c.pace, "instructions": c.instructions, "paste": c.paste, "speech_language": c.speech_language, "follow_up": c.follow_up, "follow_up_seconds": c.follow_up_seconds,
             "lower_sound": c.lower_sound, "keep_voice": c.keep_voice, "words": c.words, "wake": c.wake, "wake_names": c.wake_names,
@@ -1871,6 +1872,17 @@ impl App {
             }
             _ => {}
         }
+        if kind == "decision_base" && !crate::decide::is_fine(&text) {
+            return self.notice("decision", false, &self.say("Bu adres olmaz. https:// kullanın; http:// yalnız bu bilgisayar için.", "Address not accepted. Use https://. http:// only works for this computer."));
+        }
+        if kind == "test_decision" {
+            let cfg = self.model.borrow().cfg.clone();
+            self.notice("decision", true, &self.say("Deneniyor…", "Testing…"));
+            return self.later(crate::decide::check(cfg), |app, done| match done {
+                Ok(ms) => app.notice("decision", true, &app.say(&format!("Çalışıyor, {ms} ms."), &format!("It works, {ms} ms."))),
+                Err(e) => app.notice("decision", false, &app.say(&format!("Olmadı: {e}."), &format!("It did not work: {e}."))),
+            });
+        }
         if matches!(kind, "provider" | "model" | "api_base" | "agent_command") {
             self.edit(|c| match kind {
                 "model" => c.model = text.clone(),
@@ -1917,6 +1929,8 @@ impl App {
                     }
                 }
                 "opens_typing" => c.opens_typing = text == "typing",
+                "decision_base" => c.decision_base = text.clone(),
+                "decision_model" => c.decision_model = text.chars().take(200).collect(),
                 "pace" => c.pace = serde_json::from_value(message["value"].clone()).unwrap_or(Pace::Balanced),
                 "instructions" => c.instructions = text.chars().take(4000).collect(),
                 "paste" => c.paste = text == "paste",

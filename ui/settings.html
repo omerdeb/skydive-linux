@@ -261,6 +261,14 @@ const PAGES = {
         row(t('Terminal komutları', 'Terminal commands'), t('Kapatılamaz, sesle onaylanamaz', 'Cannot be turned off, or confirmed by voice'), el('span', {className: 'status'}, t('Her zaman sorulur', 'Always asked'))),
         row(t('Şifre alanları ve kilitli ekran', 'Password fields and the locked screen'), '', el('span', {className: 'status'}, t('Her zaman engelli', 'Always blocked'))),
       ),
+      heading(t('İkinci bakış', 'A second look')),
+      about(t('Küçük bir karar modeli (örn. MOBIUS-1 Flash) basılacak yere bakar ve adı olmayan bir gönder düğmesini de fark eder. Yalnız daha çok sorulmasını sağlar. Boşsa kapalıdır.',
+        'A small decision model (e.g. MOBIUS-1 Flash) looks at the place about to be pressed, and notices a send button without a name too. It can only make Skydive ask more. Empty means off.')),
+      group(
+        row(t('Adres', 'Address'), t('O noktanın resmi buraya gider', 'A picture of that place goes there'), field('decision_base', s.decision_base, 'http://localhost:8899', t('Karar modelinin adresi', 'Address of the decision model'))),
+        row(t('Model', 'Model'), t('Sunucuda tek model varsa boş kalabilir', 'May stay empty if the server has only one'), field('decision_model', s.decision_model, 'vllm-sr/mobius-1-flash-INT4', t('Karar modeli', 'Decision model')), s.decision_base ? push(t('Dene', 'Test'), () => say('test_decision')) : null),
+      ),
+      notice('decision'),
     ];
   },
   appearance: () => [
@@ -287,8 +295,8 @@ const PAGES = {
     s.way !== 'portal' ? null : el('div', {className: 'row', style: 'padding:12px 0 0;justify-content:flex-end'}, push(t('İzni sıfırla', 'Reset the permission'), () => say('reset'))),
   ],
   privacy: () => [
-    about(t('İsteğiniz ve ekran görüntüsü yalnız siz bir şey istediğinizde seçtiğiniz sağlayıcıya gider. Şifre alanları karartılır. Anahtarınız sistem anahtarlığında durur.',
-      'What you ask and a picture of the screen go to your provider only when you ask for something. Password fields are blacked out. Your key is kept in the system keyring.')),
+    about(t('İsteğiniz ve ekran görüntüsü yalnız siz bir şey istediğinizde seçtiğiniz sağlayıcıya gider. Karar modeli açtıysanız basılacak yerin resmi ona da gider. Şifre alanları karartılır. Anahtarınız sistem anahtarlığında durur.',
+      'What you ask and a picture of the screen go to your provider only when you ask for something. If you turned on a decision model, a picture of the place to press goes to it too. Password fields are blacked out. Your key is kept in the system keyring.')),
     group(row(t('Konuşma geçmişi', 'Conversation'), t('Yalnız bellekte tutulur, kapanınca silinir', 'Kept in memory only, gone when it closes'), push(t('Şimdi sil', 'Forget it now'), () => say('forget'), 'danger'))),
     notice('forget'),
   ],
